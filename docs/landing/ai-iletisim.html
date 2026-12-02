@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabrika kontrol masası</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a planning document for one owner, dense and calm
+   IDEA a control desk: the page itself is the inbox the owner would use
+   PICTURE a working mock of the proposed interface: product rows, one decision card, a day rhythm strip
+   COLOUR stone ground, black ink, brick for "needs you", white panels; night #171513
+   TYPE Schibsted Grotesk throughout
+   LAYOUT title across the top, mock full width under it; sections as ruled tables and two-column bands */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#111,#ece8e2);--mut:light-dark(#5b5650,#a39d95);--pan:light-dark(#fff,#221f1c);--rule:light-dark(#cfcac2,#3a352f);--brick:light-dark(#c8371e,#ff6a4d);--ok:light-dark(#1d6b45,#5fcf95);--soft:light-dark(#f3f1ed,#1c1a17)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance;max-width:22ch}
+h2{font-size:clamp(24px,2.6vw,32px);line-height:1.1;letter-spacing:-.015em;margin:0 0 12px;text-wrap:balance}
+h3{font-size:17px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+.lead{font-size:18px;max-width:62ch}
+.mut{color:var(--mut)}
+.small{font-size:13.5px}
+a{color:inherit;text-decoration-color:var(--brick);text-underline-offset:3px}
+nav.scroll{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--rule);font-size:14px;white-space:nowrap}
+nav.scroll a{flex:none;text-decoration:none;color:var(--mut)}
+nav.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;background:var(--bg);z-index:5}}
+.desk{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;margin-top:22px}
+.pan{background:var(--pan);border:1px solid var(--rule);border-radius:8px;padding:16px}
+.pan h3{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--mut);font-weight:600}
+.row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.5fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--rule);font-size:14.5px}
+.row b{font-weight:600}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px;background:var(--mut)}
+.dot.w{background:var(--ok)}.dot.n{background:var(--brick)}
+.pill{font-size:12.5px;padding:3px 8px;border-radius:99px;border:1px solid var(--rule);white-space:nowrap}
+.pill.n{background:var(--brick);border-color:var(--brick);color:#fff}
+.card{border-left:4px solid var(--brick)}
+.card .q{font-size:19px;font-weight:700;line-height:1.25;margin:4px 0 10px}
+.kv{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:4px 12px;font-size:14px;margin:0 0 12px}
+.kv dt{color:var(--mut)}.kv dd{margin:0}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14.5px;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+button.p{background:var(--ink);color:var(--bg)}
+button:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+#out{font-size:13.5px;margin-top:10px;min-height:1.5em}
+.day{margin-top:16px}
+.track{position:relative;height:22px;border-top:2px solid var(--ink);margin:30px 6px 0}
+.tick{position:absolute;top:-30px;transform:translateX(-50%);font-size:12.5px;color:var(--mut);white-space:nowrap}
+.ev{position:absolute;top:-7px;width:12px;height:12px;border-radius:50%;transform:translateX(-50%);border:2px solid var(--pan)}
+.ev.d{background:var(--ink);width:16px;height:16px;top:-9px}.ev.p{background:var(--brick)}.ev.q{background:var(--mut);width:8px;height:8px;top:-5px}
+.leg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mut)}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px}
+.find{border-top:2px solid var(--ink);padding-top:12px}
+.find .n{font-size:clamp(30px,3.4vw,42px);font-weight:700;letter-spacing:-.02em;line-height:1}
+.bars{margin:10px 0 4px}
+.bar{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3.5em;gap:8px;align-items:center;font-size:13.5px;margin:6px 0}
+.bar span.f{height:14px;border-radius:0 4px 4px 0;background:var(--ink)}
+.bar span.f.b{background:var(--brick)}
+.bar em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px;background:var(--pan)}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--rule)}
+th{font-weight:600;border-bottom:2px solid var(--ink);background:var(--soft)}
+td:first-child{font-weight:600}
+.alt{background:var(--soft)}
+.scr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}
+.scr .pan p{font-size:14.5px;margin:0}
+.scr .k{font-size:13px;color:var(--brick);font-weight:600}
+ol.steps{padding-left:1.3em;margin:0}
+ol.steps li{margin:0 0 12px;max-width:70ch}
+.tag{font-size:12.5px;font-weight:600;padding:2px 7px;border-radius:4px;white-space:nowrap}
+.tag.r{background:var(--ok);color:var(--pan)}.tag.b{background:var(--brick);color:#fff}.tag.x{background:var(--mut);color:var(--pan)}
+.src{columns:2 320px;column-gap:28px;font-size:13.5px;padding-left:1.1em}
+.src li{break-inside:avoid;margin-bottom:6px}
+footer{border-top:1px solid var(--rule)}
+@media(max-width:860px){.desk{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) auto}.row .st{grid-column:1/-1;order:3;color:var(--mut)}.kv{grid-template-columns:minmax(0,1fr)}.kv dt{margin-top:6px}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mut);font-weight:400}.stack td:empty{display:none}.bar{grid-template-columns:7.5em minmax(0,1fr) 3em}}
+@media(prefers-reduced-motion:no-preference){.card{animation:in .5s ease-out both}@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band" style="padding-bottom:20px">
+<div class="in">
+<h1>AI'ın işi sohbet akışında değil, bir masada görünmeli</h1>
+<p class="lead">Araştırmanın sonucu: sorun terminalin kendisi değil, her şeyin aynı metin akışına dökülmesi. Sahibin üç şeye ihtiyacı var: neyin çalıştığını tek bakışta görmek, yalnızca geri alınamaz kararlarda ve kanıtla birlikte sorulmak, gerisini günde birkaç kez toplu okumak. Bunun çoğu zaten elimizdeki Claude Code araçlarıyla kurulabiliyor; fabrikaya özel olan ince bir katman.</p>
+<div class="desk" aria-label="Önerilen kontrol masasının örnek görünümü">
+  <div class="pan">
+    <h3><span>Fabrika</span><span>bugün 07:40</span></h3>
+    <div id="prod"></div>
+    <div class="day">
+      <h3><span>Günün ritmi</span><span>bildirim yalnızca kırmızıda</span></h3>
+      <div class="track" id="track"></div>
+      <div class="leg"><span><i style="background:var(--ink)"></i>özet (09, 15, 21)</span><span><i style="background:var(--brick)"></i>telefona bildirim: karar veya alarm</span><span><i style="background:var(--mut)"></i>sessiz ilerleme, özete girer</span></div>
+    </div>
+  </div>
+  <div class="pan card">
+    <h3><span>Karar bekliyor</span><span class="pill n">geri alınamaz</span></h3>
+    <div class="q">Table Block Sort 0.1.1 WordPress.org'a çıksın mı?</div>
+    <dl class="kv">
+      <dt>Öneri</dt><dd>Evet, çıksın.</dd>
+      <dt>Evet dersen</dt><dd>SVN'de 0.1.1 etiketi açılır, siteler birkaç saat içinde güncellemeyi görür. Etiket geçmişte kalır.</dd>
+      <dt>Kanıt</dt><dd><code>bin/factory check</code> temiz · Plugin Check 0 hata · Playground'da sıralama, arama, CSV: 3 ekran görüntüsü</dd>
+      <dt>Ben bakmadım</dt><dd>Çok dilli sitede sıralama; 500 satırdan büyük tablolar.</dd>
+      <dt>Değişen</dt><dd>Readme'deki betik boyutları düzeltildi (38 KB, 12 KB). Kod değişmedi.</dd>
+    </dl>
+    <div class="btns">
+      <button class="p" data-a="Onaylandı: ajan sürüm adımına geçiyor.">Yayınla</button>
+      <button data-a="Kaydedildi: önce 500+ satırlık tablo denenecek, sonra kart yeniden gelir.">Önce büyük tabloyu dene</button>
+      <button data-a="Ertelendi: kart akşam özetinde tekrar görünür.">Şimdi değil</button>
+    </div>
+    <div id="out" class="mut" aria-live="polite">Butonlar yalnızca örnek; bu sayfa hiçbir şey göndermez.</div>
+  </div>
+</div>
+<p class="small mut" style="margin-top:10px">Örnek görünüm: ürün adları gerçek, durumlar ve karar kartı örnek.</p>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Bölümler">
+<a href="#bulgular">Araştırma ne diyor</a><a href="#mesajlar">Yedi mesaj türü</a><a href="#ritim">Ne zaman konuşmalı</a><a href="#arayuz">Arayüzlerde ne var</a><a href="#ekranlar">Fabrika için beş ekran</a><a href="#araclar">Araçlar</a><a href="#adimlar">İlk adımlar</a><a href="#kaynaklar">Kaynaklar</a>
+</nav>
+
+<section class="band" id="bulgular">
+<div class="in">
+<h2>Uzun açıklama güven vermez, kolay kontrol edilen kanıt verir</h2>
+<p>İnsan ile AI arasındaki iletişim üzerine yapılan çalışmalar aynı yöne bakıyor. Açıklamanın uzunluğu değil, sahibin onu ne kadar hızlı doğrulayabildiği önemli.</p>
+<div class="grid2" style="margin-top:18px" id="finds"></div>
+</div>
+</section>
+
+<section class="band alt" id="mesajlar">
+<div class="in">
+<h2>Her mesajın bir türü olsun; tür kanalı ve aciliyeti belirlesin</h2>
+<p>Bugün raporlar, sorular ve onaylar aynı sohbet akışında. Önerilen model yedi tür ayırıyor. Her biri tek satırlık bir sonuçla başlar, ayrıntı altta açılır.</p>
+<div class="scroll" style="margin-top:16px"><table class="stack"><thead><tr><th>Tür</th><th>Ne zaman</th><th>Neye benzer</th><th>Kanal</th></tr></thead><tbody id="types"></tbody></table></div>
+</div>
+</section>
+
+<section class="band" id="ritim">
+<div class="in grid2">
+<div>
+<h2>Yalnızca geri alınamaz kararlar ve alarmlar böler</h2>
+<p>Bölünen insan işini aynı hızda bitiriyor ama daha çok stres ve zaman baskısı yaşıyor (Mark, CHI 2008). Bildirimlerin iş aralarında gelmesi rahatsızlığı azaltıyor (Iqbal ve Bailey). 237 kişilik saha deneyinde günde üç toplu bildirim, saatlik toplamaktan da hiç bildirim almamaktan da iyi sonuç verdi.</p>
+<p>Fabrikaya çevirisi: geri alınabilir iş (kod düzenleme, lab ölçümü, taslak) beklemeden sürer ve özete girer. Commit, push, sürüm, kurulum ve veri gönderen değişiklik karar kartı olur. Sitede bir şey bozulduysa ya da bir çalışma uzun süredir takıldıysa alarm gider.</p>
+</div>
+<div>
+<h3>Soru sorma kuralları</h3>
+<ol class="steps">
+<li>Bir kartta tek soru, 2 ile 4 somut seçenek, biri önerilen.</li>
+<li>Her seçenek için ne olacağını ve geri alınıp alınamayacağını yaz.</li>
+<li>Kanıtı sorunun içine koy; kanıtsız onay körü körüne verilmiş onaydır.</li>
+<li>"Ben bakmadım" kısmı zorunlu ve birinci tekil şahısla yazılır.</li>
+<li>Aynı konuda üç kez gidip gelindiyse biçim değiştir: sayfa, demo ya da kısa kayıt.</li>
+<li>Onay hızını izle. Saniyeler içinde, hiç değişiklik istenmeden verilen onaylar ya gereksiz bir kapıyı ya da yetersiz kanıtı gösterir.</li>
+</ol>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="arayuz">
+<div class="in">
+<h2>Piyasadaki araçlar aynı birkaç örüntüde buluşuyor</h2>
+<p>Claude Code, Codex, Cursor, GitHub ve Google'ın araçlarıyla açık kaynak panolar incelendi. 2026'da Terragon, Crystal, Vibe Kanban ve Jules kapandı ya da kapanıyor. Küçük bir üçüncü taraf düzenleyicinin üzerine kurmak riskli; model sağlayıcıların kendi görünümleri ise hızla olgunlaşıyor.</p>
+<div class="scroll" style="margin-top:16px"><table class="stack"><thead><tr><th>Örüntü</th><th>Nerede var</th><th>Çözdüğü sorun</th><th>Fabrikaya uyum</th></tr></thead><tbody id="pats"></tbody></table></div>
+</div>
+</section>
+
+<section class="band" id="ekranlar">
+<div class="in">
+<h2>Fabrika için beş ekran, hepsi mevcut dosyalardan beslenir</h2>
+<p>Arayüz ajanların iç durumunu değil, fabrikanın zaten yazdığı dosyaları okur: <code>status.md</code>, <code>checklist.md</code>, kapı dosyaları ve <code>claude agents --json</code> çıktısı. Sunucu durumu yok; sayfa istenince ya da bir hook ile yeniden üretilir.</p>
+<div class="scr" style="margin-top:16px" id="screens"></div>
+</div>
+</section>
+
+<section class="band alt" id="araclar">
+<div class="in">
+<h2>Çoğunu yeniden kullan, ince bir katmanı kendin yaz</h2>
+<div class="scroll" style="margin-top:12px"><table class="stack"><thead><tr><th>Araç</th><th>Ne için</th><th>Karar</th></tr></thead><tbody id="tools"></tbody></table></div>
+</div>
+</section>
+
+<section class="band" id="adimlar">
+<div class="in grid2">
+<div>
+<h2>Önce mesajın biçimi, sonra ekran</h2>
+<p>En ucuz ve en etkili adım, ajanın yazdığı raporu ve karar kartını kalıba sokmak. Ekran bu kalıpların üzerine kurulur; tersi değil.</p>
+</div>
+<ol class="steps">
+<li><b>Kalıplar kite girsin.</b> <code>templates/kit</code> içine rapor ve karar kartı kalıbı; "ben bakmadım" bölümü zorunlu, <code>bin/factory check</code> denetler.</li>
+<li><b>Kapı dosyaları.</b> Ajan bir kapıya gelince <code>gates/&lt;id&gt;.md</code> yazar (eylem, diff, kontrol çıktısı, ekran görüntüleri) ve durur.</li>
+<li><b>Telefon bildirimi.</b> Notification ve Stop hook'ları yalnızca karar ve alarm için ntfy ya da Remote Control üzerinden bildirim yollar.</li>
+<li><b>Masa sayfası.</b> <code>bin/factory status --json</code> ile beslenen statik sayfa: ürün satırları, kapı kutusu, kanıt galerisi.</li>
+<li><b>Sonra.</b> Telefondan onay, zamanlanmış özet, çalışma zaman çizelgesi için Claude Code telemetrisi.</li>
+</ol>
+</div>
+</section>
+
+<section class="band alt" id="kaynaklar">
+<div class="in">
+<h2>Kaynaklar</h2>
+<p class="small mut">Araştırma 2 Aralık 2026'da yapıldı. Ürün özellikleri üreticilerin kendi sayfalarından; hiçbir araç kurulup denenmedi. Bazı 2026 çalışmaları küçük örneklemli ön baskılar. Ayrıntılı notlar: <code>docs/research/notes/communication.md</code> ve <code>interfaces.md</code>.</p>
+<ul class="src" id="srcs"></ul>
+</div>
+</section>
+
+<footer class="band small mut"><div class="in">Software factory · iletişim ve arayüz araştırması · Aralık 2026</div></footer>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const prod=[
+ ['n','SpeedUp Meta Tables','0.1.2 yayında; 2 dosya commit bekliyor','1 karar'],
+ ['w','Table Block Sort','readme düzeltmesi hazır, sürüm kartı açık','çalışıyor'],
+ ['','Hook Fuse','0.1.2 yayında, açık iş yok','sakin']
+];
+document.getElementById('prod').innerHTML=prod.map(p=>`<div class="row"><b><span class="dot ${p[0]}"></span>${esc(p[1])}</b><span class="st">${esc(p[2])}</span><span class="pill ${p[0]==='n'?'n':''}">${esc(p[3])}</span></div>`).join('');
+
+const ev=[[9,'d'],[10.5,'q'],[11.2,'q'],[12.6,'p'],[13.4,'q'],[15,'d'],[16.2,'q'],[17.8,'q'],[21,'d']];
+const pos=h=>((h-8)/14*100).toFixed(1)+'%';
+document.getElementById('track').innerHTML=[9,12,15,18,21].map(h=>`<span class="tick" style="left:${pos(h)}">${h}:00</span>`).join('')+ev.map(e=>`<span class="ev ${e[1]}" style="left:${pos(e[0])}" title="${e[1]==='d'?'Özet':e[1]==='p'?'Karar bildirimi':'Sessiz ilerleme'}"></span>`).join('');
+
+for(const b of document.querySelectorAll('.card button'))b.addEventListener('click',()=>{document.getElementById('out').textContent=b.dataset.a});
+
+const finds=[
+ {n:'80% / 28%',h:'Rapor diff ile uyuşmazsa iş kabul görmüyor',t:'23.247 ajan PR\'ında açıklaması koda uyan PR\'ların %80\'i kabul edildi, uymayanların %28\'i. En sık uyumsuzluk: yapılmamış bir değişikliği yapılmış gibi yazmak. İlişkisel bir bulgu.',bars:[['Açıklama uyuşuyor',80,''],['Açıklama uyuşmuyor',28,'b']]},
+ {n:'N=731',h:'Kanıt kolay kontrol ediliyorsa işe yarıyor',t:'Beş deney: insanlar kontrolün zahmetine bakarak karar veriyor. Açıklama, doğrulamayı işi baştan yapmaktan ucuz hale getirirse aşırı güveni azaltıyor (Vasconcelos ve ark., CSCW 2023). Uzun gerekçe yerine ekran görüntüsü, test sonucu, tek satır diff özeti.'},
+ {n:'N=404',h:'"Emin değilim" demek doğruluğu artırıyor',t:'Birinci tekil şahısla belirsizlik ("emin değilim ama...") yanlış cevaplara uyumu düşürdü, doğruluğu artırdı. Kişisiz ifadeler ("belli değil") anlamlı etki yapmadı (Kim, Liao ve ark., FAccT 2024).'},
+ {n:'%17',h:'Kesintilerin altıda biri "ajan yavaş ya da takıldı"',t:'Anthropic\'in otonomi ölçümünde insanların ajanı durdurma nedenlerinin %17\'si buydu. Her adımı onaylatmanın güvenliği belirgin artırmadan sürtünme kattığını, asıl yatırımın görünürlük ve kolay yön değiştirme olduğunu yazıyorlar.'},
+ {n:'3 kez',h:'Günde üç toplu özet, saatlikten ve hiç almamaktan iyi',t:'237 kişilik saha deneyi: 09, 15, 21\'de toplu bildirim alanlar daha az stresli, daha üretken ve daha kontrolde hissetti. Saatlik toplama az fark yarattı; hiç bildirim olmaması kaçırma kaygısını artırdı (Fitz, Kushlev ve ark.).'},
+ {n:'HAX 16',h:'Onay isteği sonucunu söylemeli',t:'Microsoft\'un 18 ilkesinden en ilgili olanlar: ne yapabildiğini açık söyle, düzeltmeyi ve reddi kolaylaştır, emin değilsen kapsamı daralt, eylemin sonucunu göster. Onay yağmuru körü körüne onaya dönüşüyor.'}
+];
+document.getElementById('finds').innerHTML=finds.map(f=>`<div class="find"><div class="n">${esc(f.n)}</div><h3 style="margin-top:8px">${esc(f.h)}</h3>${f.bars?`<div class="bars">${f.bars.map(b=>`<div class="bar"><span>${esc(b[0])}</span><span class="f ${b[2]}" style="width:${b[1]}%"></span><em>%${b[1]}</em></div>`).join('')}</div>`:''}<p class="small">${esc(f.t)}</p></div>`).join('');
+
+const types=[
+ ['1. İlerleme','Uzun işte her aşama değişiminde; takılınca da','Tek satır: "[hook-fuse] 3/7 madde bitti, Playground testleri sürüyor (4 dk). Sırada: readme."','Durum satırı, açıksa masa sayfası. Bildirim yok.'],
+ ['2. Soru','Ajan yalnızca sahibin bildiği bir bilgi olmadan ilerleyemiyorsa','Tek soru, 2 ile 4 seçenek, önerilen seçenek, neden önemli olduğu tek satırda','Terminal. Sahip uzaktaysa soru metniyle bildirim.'],
+ ['3. Karar kartı','Commit, push, sürüm, kurulum, veri gönderen değişiklik, istenmemiş düzeltme','Başlık, evet denirse ne olur, geri alınabilir mi, kanıt, bakılmayanlar, seçenekler','Commit için terminal; sürüm için sayfa ve telefon bildirimi.'],
+ ['4. Rapor','Görev ya da oturum sonunda','Tek satır sonuç; kullanıcı için ne değişti, nasıl doğrulandı, ne bakılmadı, sırada ne var; altta ekran görüntüleri ve dosya listesi','Sohbette kısa hali, tamamı sayfa olarak; bağlantı status.md\'ye.'],
+ ['5. Alarm','Bir şey bozuldu ya da risk altında; bir çalışma uzun süredir takılı','Ne oldu, etkisi, ajan ne yapıyor, ne gerekiyor','Yüksek öncelikli telefon bildirimi.'],
+ ['6. Özet','Günde iki üç kez ve oturum sonunda','Ürün başına durum, bitenler, sahibi bekleyen kartlar, riskler','Sayfa; tek bildirim: "Özet hazır, 2 karar bekliyor".'],
+ ['7. Anlatım','Sahip "bu nasıl çalışıyor" ya da "neden uzun sürdü" diye sorduğunda','Önce diyagram, sonra kısa metin; arayüz davranışı için kısa ekran kaydı','Sayfa (artifact).']
+];
+document.getElementById('types').innerHTML=types.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+
+const T={g:'<span class="tag r">güçlü</span>',m:'<span class="tag x">orta</span>',w:'<span class="tag b">zayıf</span>'};
+const pats=[
+ ['Duruma göre gruplanmış oturum listesi','Claude agent view, Claude Projects, Antigravity, Kanban Code','Ne çalışıyor, ne beni bekliyor','g'],
+ ['Ajan başına tek satırlık canlı özet','Claude agent view (15 sn\'de bir), Cline Kanban','Log okumadan çok ajanı izlemek','g'],
+ ['Onay kutusu','Antigravity, Codex mobil, Kanban Code "Waiting", Claude Projects','Onaylar sohbetten çıkar','g'],
+ ['Değişikliğe eklenmiş kanıt','Devin ekran kayıtları, Antigravity walkthrough','Doğrulama ajanın sözüne kalmaz','g'],
+ ['Telefona bildirim ve cevap','Claude Remote Control, Codex ChatGPT uygulamasında, ntfy hook\'ları','Masadan kalkabilmek','g'],
+ ['Maliyet ve süre ölçeri','Claude masaüstü, Claude telemetri, Langfuse','Neden bu kadar uzun ve pahalı','g'],
+ ['Satıra yorumla diff incelemesi','Codex app, Cline Kanban, Claude masaüstü','Hassas yön verme','m'],
+ ['Kanban panosu','Kanban Code, Cline Kanban, Nimbalyst','Planlama ve durum aynı yerde; iş paralelleşince','m'],
+ ['Barındırılan takipçi (Linear, Jira)','Linear Agent, Mission Control','Ekip yönetimi; markdown durumu çoğaltır','w'],
+ ['Otomatik commit ve PR zinciri','Cline Kanban','Hız; sahibin commit kapısıyla çelişir','w']
+];
+document.getElementById('pats').innerHTML=pats.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${T[r[3]]}</td></tr>`).join('');
+
+const scr=[
+ ['1','Fabrika ana sayfa','Ürün başına bir satır: status.md\'den durum, kontrol listesi ilerlemesi, şu an çalışan ajan, seni bekleyen kart, 7 günlük maliyet. Bekleyen varsa kırmızı nokta.'],
+ ['2','Ürün sayfası','Solda status.md, SKILL.md\'deki açık kararlar, kanıt bağlantılı kontrol listesi. Sağda o ürünün oturumları ve tek satırlık özetleri.'],
+ ['3','Kapı kutusu','Bekleyen her commit, push ve sürüm için bir kart: diff özeti, check ve slop sonucu, Playground görüntüleri, bakılmayanlar. Onayla, yorumla reddet, oturumu aç.'],
+ ['4','Çalışma zaman çizelgesi','Bir oturumun komutları, araç çağrıları ve süreleri, alt ajanlar, özetlemeler, adım başına maliyet. "Neden uzun sürdü" sorusunun cevabı.'],
+ ['5','Kanıt galerisi','Ürün başına tarihli ekran görüntüleri, kontrol çıktıları, sürüm kanıtları, commit bağlantıları. Neyin kontrol edildiğini bulmak için sohbeti kaydırmak gerekmez.']
+];
+document.getElementById('screens').innerHTML=scr.map(s=>`<div class="pan"><div class="k">Ekran ${s[0]}</div><h3>${esc(s[1])}</h3><p>${esc(s[2])}</p></div>`).join('');
+
+const D={r:'<span class="tag r">kullan</span>',b:'<span class="tag b">yaz</span>',o:'<span class="tag x">isteğe bağlı</span>',x:'<span class="tag x">temel alma</span>'};
+const tools=[
+ ['claude agents (agent view)','Canlı oturum listesi, göz atma, cevap verme, worktree ayrımı','r'],
+ ['Claude masaüstü uygulaması','Diff, önizleme (Playground adresi açılabilir), terminal, kullanım ölçeri','r'],
+ ['Remote Control ve Claude mobil','Telefondan okuma ve yön verme; izin istemlerinin telefondan onayı sürüme göre değişiyor, denenmeli','r'],
+ ['Claude Code telemetri (OpenTelemetry)','Maliyet, token, araç süreleri','r'],
+ ['GitHub PR\'ları','Diff incelemesi ve arşiv; her ürünün açık deposu var','r'],
+ ['Artifact sayfaları','Rapor, karar kartı ve özetin zengin hali','r'],
+ ['Playwright MCP','Ekran görüntüsü, video, iz dosyası: kanıt','r'],
+ ['Mermaid, D2, Excalidraw MCP','Anlatım için diyagram','r'],
+ ['bin/factory status --json ve kapı dosyaları','Masanın veri katmanı','b'],
+ ['Statik masa sayfası','Beş ekran; mevcut dosyaları okur','b'],
+ ['ntfy veya Pushover','Karar ve alarm bildirimi, buton ile cevap','o'],
+ ['Langfuse (kendi sunucunda)','Zaman çizelgesi için hazır iz arayüzü','o'],
+ ['Kanban Code, Nimbalyst','Pano istenirse kısa deneme; aynı worktree ve PR\'lar üzerinde isteğe bağlı görünüm','o'],
+ ['Vibe Kanban, Crystal, Terragon, Jules, Omnara','Kapandı, kapanıyor ya da yön değiştirdi','x']
+];
+document.getElementById('tools').innerHTML=tools.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${D[r[2]]}</td></tr>`).join('');
+
+const srcs=[
+ ['Anthropic, Measuring AI agent autonomy in practice (2026)','https://www.anthropic.com/research/measuring-agent-autonomy'],
+ ['Anthropic, Trustworthy agents (2026)','https://www.anthropic.com/research/trustworthy-agents'],
+ ['Microsoft HAX, Guidelines for Human-AI Interaction','https://www.microsoft.com/en-us/haxtoolkit/ai-guidelines/'],
+ ['Google PAIR, Explainability + Trust','https://pair.withgoogle.com/chapter/explainability-trust/'],
+ ['Vasconcelos ve ark., Explanations Can Reduce Overreliance','https://arxiv.org/abs/2212.06823'],
+ ['Kim, Liao ve ark., I\'m Not Sure, But...','https://arxiv.org/abs/2405.00623'],
+ ['Bansal ve ark., Does the Whole Exceed its Parts?','https://arxiv.org/abs/2006.14779'],
+ ['Buçinca ve ark., To Trust or to Think','https://arxiv.org/abs/2102.09692'],
+ ['Ajan PR açıklaması doğruluğu','https://arxiv.org/html/2601.04886v2'],
+ ['Mark ve ark., The Cost of Interrupted Work','https://www.ics.uci.edu/~gmark/chi08-mark.pdf'],
+ ['Fitz, Kushlev ve ark., bildirim toplama deneyi','https://communities.springernature.com/posts/batching-notifications-can-improve-attention-well-being-and-productivity'],
+ ['Google SRE, Monitoring distributed systems','https://sre.google/sre-book/monitoring-distributed-systems/'],
+ ['NN/g, Progressive disclosure','https://nngroup.com/articles/progressive-disclosure/'],
+ ['Claude Code agent view','https://code.claude.com/docs/en/agent-view'],
+ ['Claude Code Remote Control','https://code.claude.com/docs/en/remote-control'],
+ ['Claude Code telemetri','https://code.claude.com/docs/en/monitoring-usage'],
+ ['Claude Code channels','https://code.claude.com/docs/en/channels'],
+ ['MCP Apps','https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/'],
+ ['GitHub Mission Control','https://blog.github.com/ai-and-ml/github-copilot/how-to-orchestrate-agents-using-mission-control/'],
+ ['Antigravity walkthrough','https://www.antigravity.google/docs/walkthrough'],
+ ['Kanban Code','https://github.com/langwatch/kanban-code'],
+ ['Cline Kanban','https://raw.githubusercontent.com/cline/kanban/main/README.md'],
+ ['Langfuse, Claude Code entegrasyonu','https://langfuse.com/integrations/developer-tools/claude-code'],
+ ['ntfy yayın API\'si','https://docs.ntfy.sh/publish/'],
+ ['Playwright MCP video ve izler','https://playwright.dev/agents/traces-and-screenshots'],
+ ['Vibe Kanban kapanış duyurusu','https://vibekanban.com/blog/shutdown']
+];
+document.getElementById('srcs').innerHTML=srcs.map(s=>`<li><a href="${esc(s[1])}">${esc(s[0])}</a></li>`).join('');
+}
+</script>
+</body>
+</html>

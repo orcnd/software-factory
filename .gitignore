@@ -1,0 +1,17 @@
+# Products live in their own repositories
+/hook-fuse/
+/table-block-sort/
+/speedup-meta-tables/
+/*-svn/
+
+# Local only
+/lab/
+/runs/
+/gates/
+/scratch/
+/.ref-claude-infra-guide/
+.remember/
+.playwright-mcp/
+.claude/settings.local.json
+__pycache__/
+.DS_Store

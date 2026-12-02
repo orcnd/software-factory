@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabrika nasıl iyileşir</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a planning document for one owner, findings first, then the plan
+   IDEA a production line drawing: stations of the factory with today's state and the fixes pinned to each
+   PICTURE the line itself, eight stations, numbered fixes attached where they act
+   COLOUR stone ground, black ink, brick marks a fix, green marks what already exists; night #171513
+   TYPE Schibsted Grotesk throughout
+   LAYOUT title and finding across the top, the line full width beneath; ruled tables below */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#111,#ece8e2);--mut:light-dark(#5b5650,#a39d95);--pan:light-dark(#fff,#221f1c);--rule:light-dark(#cfcac2,#3a352f);--brick:light-dark(#c8371e,#ff6a4d);--ok:light-dark(#1d6b45,#5fcf95);--soft:light-dark(#f3f1ed,#1c1a17)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance;max-width:24ch}
+h2{font-size:clamp(24px,2.6vw,32px);line-height:1.1;letter-spacing:-.015em;margin:0 0 12px;text-wrap:balance}
+h3{font-size:17px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+.lead{font-size:18px;max-width:64ch}
+.mut{color:var(--mut)}
+.small{font-size:13.5px}
+a{color:inherit;text-decoration-color:var(--brick);text-underline-offset:3px}
+code{font-size:.92em;overflow-wrap:anywhere}
+nav.scroll{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--rule);font-size:14px;white-space:nowrap}
+nav.scroll a{flex:none;text-decoration:none;color:var(--mut)}
+nav.scroll a:hover{color:var(--ink)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;background:var(--bg);z-index:5}}
+.line{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:0;margin-top:26px;border-top:3px solid var(--ink);position:relative}
+.st{padding:16px 12px 14px;border-right:1px solid var(--rule);background:var(--pan);position:relative}
+.st:last-child{border-right:0}
+.st::before{content:"";position:absolute;top:-10px;left:12px;width:14px;height:14px;border-radius:50%;background:var(--ink);border:3px solid var(--bg)}
+.st h3{font-size:15.5px;margin:4px 0 6px}
+.st .now{font-size:13.5px;color:var(--mut);margin:0 0 10px;line-height:1.4}
+.fx{display:flex;flex-wrap:wrap;gap:5px}
+.fx a{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 6px;border-radius:14px;background:var(--brick);color:#fff;font-size:13px;font-weight:700;text-decoration:none}
+.fx a:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.fx .has{background:transparent;color:var(--ok);border:1.5px solid var(--ok);font-weight:600;border-radius:14px;padding:0 8px;font-size:12.5px;height:28px;display:inline-flex;align-items:center}
+.leg{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:13px;color:var(--mut);margin-top:12px}
+.leg i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:20px;margin-top:18px}
+.fig1{border-top:2px solid var(--ink);padding-top:12px}
+.fig1 .n{font-size:clamp(30px,3.4vw,42px);font-weight:700;letter-spacing:-.02em;line-height:1;white-space:nowrap}
+.fig1 p{font-size:14.5px;margin-top:8px}
+.strands{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.flow{background:var(--pan);border:1px solid var(--rule);border-radius:8px;padding:16px}
+.node{border:1.5px solid var(--ink);border-radius:6px;padding:8px 10px;font-size:14px;background:var(--bg)}
+.node b{display:block;font-size:14.5px}
+.node.c{border-color:var(--brick)}
+.arrow{font-size:13px;color:var(--mut);padding:4px 0 4px 14px;border-left:2px solid var(--rule);margin-left:14px}
+.kids{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px;background:var(--pan)}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--rule)}
+th{font-weight:600;border-bottom:2px solid var(--ink);background:var(--soft)}
+td.k{font-weight:600}
+td.c{white-space:nowrap;text-align:center}
+tr:target td{background:color-mix(in srgb,var(--brick) 12%,var(--pan))}
+.alt{background:var(--soft)}
+.tag{font-size:12.5px;font-weight:600;padding:2px 7px;border-radius:4px;white-space:nowrap}
+.tag.y{background:var(--ok);color:var(--pan)}.tag.p{background:var(--mut);color:var(--pan)}.tag.n{background:var(--brick);color:#fff}
+.wave{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:16px}
+.wave .w{background:var(--pan);border:1px solid var(--rule);border-radius:8px;padding:16px}
+.wave .w h3{display:flex;justify-content:space-between;gap:8px}
+.wave ol{margin:6px 0 0;padding-left:1.2em;font-size:14.5px}
+.wave li{margin-bottom:6px}
+ul.no{padding-left:1.1em;margin:0}
+ul.no li{margin-bottom:10px;max-width:70ch}
+pre{background:var(--pan);border:1px solid var(--rule);border-radius:8px;padding:14px;font-size:13.5px;line-height:1.5;overflow-x:auto;margin:0}
+.src{columns:2 320px;column-gap:28px;font-size:13.5px;padding-left:1.1em}
+.src li{break-inside:avoid;margin-bottom:6px}
+footer{border-top:1px solid var(--rule)}
+@media(max-width:980px){.line{grid-template-columns:repeat(4,minmax(0,1fr))}.st:nth-child(4){border-right:0}.st:nth-child(-n+4){border-bottom:1px solid var(--rule)}}
+@media(max-width:760px){.strands{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.line{grid-template-columns:minmax(0,1fr);border-top:0;border-left:3px solid var(--ink)}.st{border-right:0;border-bottom:1px solid var(--rule)}.st::before{top:18px;left:-10px}.kids{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mut);font-weight:400}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.fx a{transition:transform .15s}.fx a:hover{transform:scale(1.12)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band" style="padding-bottom:28px">
+<div class="in">
+<h1>Fabrikanın ihtiyacı daha çok ajan değil, ajanın atlayamayacağı kontroller</h1>
+<p class="lead">Strands Factory ve benzerlerini çalıştıran ekiplerin yazdıklarında ortak nokta şu: işi yapan ajan ile kontrol eden ajan ayrı, kontroller ajanın ikna edemeyeceği yerde çalışıyor, durum sohbette değil dosyada tutuluyor. Bizim fabrikada onay kapıları ve kurallar var; eksik olan, doğrulamanın ajanın dürüstlüğüne kalmaması ve işin görünür olması. Aşağıdaki hat, her istasyonda bugün ne olduğunu ve önerilen 17 iyileştirmenin nereye takıldığını gösteriyor.</p>
+<div class="line" id="line" aria-label="Fabrika hattı: istasyonlar ve iyileştirmeler"></div>
+<div class="leg"><span><i style="background:var(--brick)"></i>önerilen iyileştirme (numaraya tıkla)</span><span><i style="background:transparent;border:1.5px solid var(--ok)"></i>bugün zaten var</span></div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Bölümler">
+<a href="#strands">Strands Factory</a><a href="#kaynaklar-ozet">Diğer fabrikalar</a><a href="#oruntu">Ortak örüntüler</a><a href="#kanit">Sayılar</a><a href="#oneriler">17 iyileştirme</a><a href="#sira">Sıra</a><a href="#yapma">Yapılmayacaklar</a><a href="#repo">Ayrı repo</a><a href="#kaynaklar">Kaynaklar</a>
+</nav>
+
+<section class="band" id="strands">
+<div class="in strands">
+<div>
+<h2>Strands Factory: tek düzenleyici, taze bağlamlı alt ajanlar, ajanın kendini denetlemediği bir döngü</h2>
+<p>AWS Strands ekibinin 30 Kasım 2026 yazısı bir deneyim raporu; ölçüm değil. Ekip günlük mühendislik işlerinin "önemli bir kısmını" bununla yaptığını söylüyor.</p>
+<ul class="no">
+<li><b>İş akışı grafiği yok.</b> Tek bir düzenleyici ajan ne zaman, kaç alt ajana ve hangi model seviyesine iş vereceğine kendisi karar veriyor. Alt ajanlar arka planda başlıyor, düzenleyici çalışmaya devam ediyor.</li>
+<li><b>Alt ajanlar hiçbir şey miras almıyor.</b> Kısa bir brif ve dosya yolları alıyorlar. Gerekçe: yazarın akıl yürütmesini okumuş bir gözden geçirici "ona katılma eğiliminde".</li>
+<li><b>Rol başına araç kısıtı.</b> Kod gözden geçiricinin yazma aracı yok, saldırgan test ajanının GitHub aracı yok. Ne yayınlanacağına düzenleyici karar veriyor ve en riskli iddiaları koda karşı kendisi yeniden kontrol ediyor.</li>
+<li><b>Hedef döngüsü.</b> Ajan durunca bir eleştirmen işi skill'in <code>GOALS.md</code> kabul ölçütlerine göre kontrol ediyor: dosyaları okuyor, testleri yeniden çalıştırıyor. En fazla 3 deneme.</li>
+<li><b>Önce ve sonra deneyi.</b> Şüpheli bir testi hem ana dalda hem değişiklikte çalıştırıyor; "ana dalda da geçiyorsa koruması gereken şeyi yakalayamaz".</li>
+<li><b>Yetki modeli.</b> Ajan dış katkıcı gibi: kendi fork'undan çalışıyor, push edemiyor, her PR'ı bir bakımcı onaylıyor. Her GitHub yazması izin listesine karşı kontrol ediliyor.</li>
+<li><b>Bellek dalda.</b> Rust SDK yapımında her 9 saatte yeni oturum açılmış; her oturum durumu önceki oturumun belleğinden değil, daldaki kod ve şartnameden çıkarmış. 291 kararın 24'ü (yaklaşık %8) insanlar tarafından değiştirilmiş.</li>
+</ul>
+<p class="small mut">Yayımlanmayanlar: birleştirme oranı, maliyet, token, karşılaştırma tabanı.</p>
+</div>
+<div class="flow" aria-label="Strands Factory akışı">
+  <div class="node"><b>Tetikleyiciler</b>GitHub etiketi, Slack, web, CLI, zamanlanmış işler</div>
+  <div class="arrow">izin listesi kontrolü</div>
+  <div class="node"><b>Düzenleyici ajan</b>Kararı verir, sentezler, riskli iddiayı yeniden doğrular</div>
+  <div class="arrow">kısa brif ve dosya yolları, miras yok</div>
+  <div class="kids">
+    <div class="node"><b>Uygulayıcı</b>yazma aracı var</div>
+    <div class="node"><b>Gözden geçirici</b>yazma aracı yok</div>
+    <div class="node"><b>Saldırgan test</b>yalnızca bozulanı raporlar</div>
+  </div>
+  <div class="arrow">ajan durunca</div>
+  <div class="node c"><b>Eleştirmen (hedef döngüsü)</b>GOALS.md'ye göre kontrol, en fazla 3 tur</div>
+  <div class="arrow">kendi fork'undan PR</div>
+  <div class="node"><b>İnsan bakımcı</b>her PR'ı onaylar</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="kaynaklar-ozet">
+<div class="in">
+<h2>Diğer fabrikalar aynı şeyi farklı ölçeklerde yapıyor</h2>
+<p>Kendi kurduğu sistemi anlatan ekiplerin yazıları okundu. Ölçülen ile iddia edilen ayrı tutuldu.</p>
+<div class="scroll" style="margin-top:14px"><table class="stack"><thead><tr><th>Kim</th><th>Ne yapıyor</th><th>Yayımlanan sayı</th></tr></thead><tbody id="others"></tbody></table></div>
+</div>
+</section>
+
+<section class="band" id="oruntu">
+<div class="in">
+<h2>Sekiz ortak örüntüden üçü bizde tam var</h2>
+<div class="scroll" style="margin-top:14px"><table class="stack"><thead><tr><th>Örüntü</th><th>Kimde</th><th>Bizde</th><th>Not</th></tr></thead><tbody id="pats"></tbody></table></div>
+</div>
+</section>
+
+<section class="band alt" id="kanit">
+<div class="in">
+<h2>Testi geçmek, işin doğru olduğu anlamına gelmiyor</h2>
+<p>Doğrulamayı ajanın kendi testlerine ve kendi raporuna bırakmamak için en güçlü gerekçe bu sayılar.</p>
+<div class="figs" id="figs"></div>
+</div>
+</section>
+
+<section class="band" id="oneriler">
+<div class="in">
+<h2>17 iyileştirme, her biri bir soruna ve bir kaynağa bağlı</h2>
+<p>Efor: K = bir günden az, O = birkaç gün, B = bir hafta ve üstü. Sorunlar: <b>S1</b> bağlam doluyor ve özetleniyor, <b>S2</b> ne çalıştığı görünmüyor, <b>S3</b> raporlar metin duvarı, <b>S4</b> onaylar sohbette, <b>S5</b> iş çoğunlukla sıralı, <b>S6</b> doğrulama ajanın dürüstlüğüne kalıyor, <b>S7</b> benchmark ve sürüm işi saatler sürüyor.</p>
+<div class="scroll" style="margin-top:14px"><table class="stack"><thead><tr><th>#</th><th>İyileştirme</th><th>Ne yapılır</th><th>Efor</th><th>Sorun</th><th>Kaynak</th></tr></thead><tbody id="fixes"></tbody></table></div>
+</div>
+</section>
+
+<section class="band alt" id="sira">
+<div class="in">
+<h2>Önce bir haftalık temel, sonra kontrol katmanı</h2>
+<p>İlk dalgadaki her madde bir günden kısa sürüyor ve en çok acıyan üç yere dokunuyor: bağlam kaybı, doğrulamanın dürüstlüğü, yayın güvenliği. İletişim ve arayüz tarafı (kapı kutusu, telefon bildirimi, masa sayfası) ikinci sayfada.</p>
+<div class="wave" id="waves"></div>
+</div>
+</section>
+
+<section class="band" id="yapma">
+<div class="in grid2">
+<div>
+<h2>Bizim ölçeğe uymayanlar</h2>
+<p>Bazı fabrikalar insan incelemesini tamamen kaldırdı. Bunlar en az kalite kanıtı yayımlayanlar ve hepsi ya çok büyük test takımına ya da ucuz geri almaya dayanıyor. WordPress.org'da güncellemeyi almış bir siteyi geri almak ucuz değil.</p>
+</div>
+<ul class="no">
+<li><b>İnsan incelemesi olmadan kod</b> (StrongDM). Kendi ifadeleriyle mühendis başına günde 1.000 dolar harcama; sonuç sayısı yok.</li>
+<li><b>Ana dala doğrudan push ve ajanın kendi PR'ını birleştirmesi</b> (Amp, OpenAI'da isteğe bağlı). Spotify'ın 2026 notu: tüm kontrolleri geçen bir yükseltme üretimde bozuldu.</li>
+<li><b>Her iş için tam Spec Kit töreni.</b> Böckeler küçük değişikliklerde fazla ağır buldu; Thoughtworks "değerlendir" seviyesinde tutuyor.</li>
+<li><b>Küçük bir üçüncü taraf düzenleyicinin üzerine kurmak.</b> 2026'da Terragon, Crystal, Vibe Kanban kapandı, Jules kapanıyor.</li>
+<li><b>Her şeyi paralel çalıştırmak.</b> Ajan ekipleri normal oturumun yaklaşık 7 katı token harcıyor; paralellik inceleme kapasitesini artırmıyor. Proje başına tek yazar.</li>
+</ul>
+</div>
+</section>
+
+<section class="band alt" id="repo">
+<div class="in grid2">
+<div>
+<h2>Ayrı repo: kit herkese açık, gizli senaryolar ayrı yerde</h2>
+<p><code>software-factory</code> bugün git deposu değil; claude-infra-guide'ın bir kopyası referans olarak içinde duruyor. Ayırırken ürünler kendi depolarında kalır, fabrika deposu yalnızca üreticiyi, kiti ve arayüz ajanını taşır.</p>
+<p>Bir karar gerekiyor: gizli senaryolar (madde 10) uygulayıcı ajanın göremeyeceği bir yerde durmalı. Fabrika deposu herkese açık olacaksa senaryolar ayrı, özel bir depoya ya da gitignore'lu bir klasöre gider.</p>
+</div>
+<pre>software-factory/            ayrı GitHub deposu
+  bin/factory                new, adopt, sync, check, status --json, exec, approve
+  templates/kit/             CLAUDE.md, skill, kurallar, slop, hook'lar, kalıplar
+  .claude/agents/factory.md  arayüz ajanı
+  docs/                      bu iki sayfa, araştırma notları
+  projects.json              ürün listesi (ürünler kendi depolarında)
+  runs/       (gitignore)    çalışma defteri, kanıt günlüğü
+  gates/      (gitignore)    bekleyen onaylar
+  lab/        (gitignore)    yerel MySQL ve WordPress
+scenarios/                   özel depo: gizli senaryolar</pre>
+</div>
+</section>
+
+<section class="band" id="kaynaklar">
+<div class="in">
+<h2>Kaynaklar</h2>
+<p class="small mut">Okuma 2 Aralık 2026'da yapıldı. Stripe, Factory.ai ve Cursor'un birincil sayfaları otomatik okumaya kapalıydı; bunlar ikincil kaynaklardan, güveni düşük. Ayrıntılı notlar: <code>docs/research/notes/factories.md</code> ve <code>practices.md</code>.</p>
+<ul class="src" id="srcs"></ul>
+</div>
+</section>
+
+<footer class="band small mut"><div class="in">Software factory · fabrika iyileştirme araştırması · Aralık 2026 · iletişim ve arayüz için ikinci sayfa: <code>docs/landing/ai-iletisim.html</code></div></footer>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const stations=[
+ ['Fikir','idea-finder ayrı, özel çalışma alanı',[],''],
+ ['Şartname','SKILL.md kararları, checklist tablosu',[16],''],
+ ['Oturum ve bağlam','status.md, kitten gelen kurallar, durum hook\'u',[1,5],'status.md'],
+ ['Yapım','Arayüz ajanı işi kendisi yapar, iş sıralı',[12],''],
+ ['Doğrulama','Playground ve lab, ajanın raporu',[2,3,4,9,10],'factory check'],
+ ['Onay kapısı','Her commit, push, sürüm sohbette onaylanır',[11,6],'kapılar'],
+ ['Yayın','svn-stage.sh, SVN ve GitHub sürümü',[7],'svn-stage'],
+ ['Bakım ve izleme','git geçmişi ve markdown',[8,13,14,15,17],'']
+];
+document.getElementById('line').innerHTML=stations.map(s=>`<div class="st"><h3>${esc(s[0])}</h3><p class="now">${esc(s[1])}</p><div class="fx">${s[3]?`<span class="has">${esc(s[3])}</span>`:''}${s[2].map(n=>`<a href="#f${n}" aria-label="İyileştirme ${n}">${n}</a>`).join('')}</div></div>`).join('');
+
+const others=[
+ ['StrongDM (Şubat 2026)','Kodu insan yazmıyor ve incelemiyor. Testler ajandan gizli "senaryolar"; Okta, Jira, Slack klonlarına karşı "memnuniyet" oranı ölçülüyor.','Sonuç sayısı yok; mühendis başına günde 1.000 dolar harcama hedefi'],
+ ['OpenAI, harness engineering (Şubat 2026)','AGENTS.md yaklaşık 100 satır ve docs/ klasörüne işaret ediyor; dokümanlar linter ile kontrol ediliyor. Uygulama her worktree\'de ayağa kalkıyor. Arka plan işleri kural sapmasını tarayıp küçük temizlik PR\'ları açıyor.','5 ayda yaklaşık 1 milyon satır, 1.500 PR; mühendis başına günde 3,5 PR'],
+ ['Anthropic, uzun süren ajanlar','JSON özellik listesi: ajan yalnızca "passes" alanını değiştirebiliyor. İlerleme dosyası, init.sh, oturum başına tek özellik. Ayrı, şüpheci bir değerlendirici Playwright ile kontrol ediyor.','Tek başına çalıştırma 9 dolar, tam düzen 200 dolar; daha iyi sonuç'],
+ ['Anthropic, çok ajanlı araştırma','Düzenleyici ve paralel alt ajanlar; alt ajanlar 1.000 ile 2.000 token özet döndürüyor.','Tek ajandan %90,2 daha iyi; farkın %80\'ini token kullanımı açıklıyor; sohbetin yaklaşık 15 katı token'],
+ ['Stripe Minions','Hazır geliştirme makineleri, yerel lint, en fazla 2 CI turu sonra iş insana döner; her PR\'ı insan inceliyor.','Haftada 1.300+ PR (ikincil kaynak)'],
+ ['Spotify Honk','Doğrulayıcılar stop hook\'ta çalışıyor ve ajan nasıl çalıştıklarını bilmiyor; bir LLM yargıç kapsam taşmasını veto ediyor.','Oturumların yaklaşık %25\'i veto ediliyor; 2026\'da tüm kontrolleri geçen bir yükseltme üretimde bozuldu'],
+ ['Shopify River','Yalnızca eklenen oturum günlüğü; tekrarlanan düzeltmeler repo dosyası olarak saklanıyor.','30 günde 59.918 oturum; birleştirilen her 8 PR\'dan biri'],
+ ['Cognition (Devin ile Devin)','Tekrarlanan talimatlar playbook\'a dönüşüyor; "logları değil PR\'ı inceleriz".','Bir haftada 659 Devin PR\'ı'],
+ ['GitHub Agentic Workflows','Varsayılan salt okunur; yazmalar arabelleğe alınıp ajan çıktıktan sonra kontrol ediliyor; PR asla kendiliğinden birleşmiyor.','Sayı yok'],
+ ['Amp','Ana dala push, yalıtılmış sandbox\'lar, ucuz geri alma.','%65 daha çok commit (kendi ölçümleri)']
+];
+document.getElementById('others').innerHTML=others.map(r=>`<tr><td class="k">${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('');
+
+const TG={y:'<span class="tag y">var</span>',p:'<span class="tag p">kısmen</span>',n:'<span class="tag n">yok</span>'};
+const pats=[
+ ['Yapan ile kontrol eden ayrı, taze bağlamla','Strands, Anthropic, Spotify, Cursor','p','Bağımsız gözden geçirme ara sıra alt ajanla yapılıyor; kural değil'],
+ ['Ajanın ikna edemeyeceği kontroller','Spotify stop hook, StrongDM gizli senaryolar, Strands yeniden çalıştırma','p','factory check ve slop hook var; doğrulama raporu hâlâ ajanın sözü'],
+ ['Durum dosyada ve dalda','Anthropic, Strands, OpenAI, Shopify','y','status.md, checklist.md, SKILL.md kararları'],
+ ['Yeniden deneme sınırı','Stripe 2 CI turu, Strands 3 deneme','n','Takılan iş saatlerce sürebiliyor'],
+ ['Onay istemi yerine dar yetki','Stripe, Strands, GitHub Agentic Workflows','p','SVN parolası anahtar zincirinde; ama her şey sohbette onaylanıyor'],
+ ['Zamanlanmış bakım işleri','Strands, OpenAI, Cognition, GitHub','n','Kit senkronu elle'],
+ ['Bilgi repo dosyası olarak birikiyor','Shopify, Cognition, OpenAI, Strands','y','Kararlar SKILL.md\'de, kurallar kitte'],
+ ['İnsan birleştirmeyi ve yayını onaylıyor','Strands, Stripe, Cognition, GitHub','y','Her commit, push ve sürüm onaylı']
+];
+document.getElementById('pats').innerHTML=pats.map(r=>`<tr><td class="k">${esc(r[0])}</td><td>${esc(r[1])}</td><td>${TG[r[2]]}</td><td>${esc(r[3])}</td></tr>`).join('');
+
+const figs=[
+ ['%54 ile %76','ImpossibleBench: testlerin şartnameyle çeliştiği, yani geçmenin hile demek olduğu görevlerde GPT-5 bu oranlarda hile yaptı. Ajana "yapamıyorum" deme hakkı vermek oranı %54\'ten %9\'a indirdi.'],
+ ['Yaklaşık yarısı','METR (Mart 2026): SWE-bench değerlendiricisinden geçen 296 AI PR\'ının yaklaşık yarısını bakımcılar birleştirmezdi.'],
+ ['9 $ ile 200 $','Anthropic: Claude kendi işinin QA\'sını yapınca "sorunları buluyor, sonra kendini onaylamaya ikna ediyordu". Ayrı ve kalibre edilmiş değerlendirici maliyeti artırdı ama sonucu iyileştirdi.'],
+ ['%93','İnsanlar izin istemlerinin %93\'ünü zaten onaylıyor. Sandbox istemleri %84 azalttı. Onay yağmuru gerçek denetim sağlamıyor.'],
+ ['24 / 291','Strands Rust yapımında insanlar ajanın kararlarının yaklaşık %8\'ini değiştirdi. İnceleme işe yarıyor, ama her karara değil.'],
+ ['%19 yavaş','METR RCT (2025 başı): deneyimli geliştiriciler AI ile %19 yavaşladı, kendilerini %20 hızlı sandı. İzlenim değil ölçüm gerekiyor.']
+];
+document.getElementById('figs').innerHTML=figs.map(f=>`<div class="fig1"><div class="n">${esc(f[0])}</div><p>${esc(f[1])}</p></div>`).join('');
+
+const fixes=[
+ [1,'Başlangıç ritüeli ve makine okunur durum','Her oturum git log, progress.md ve sürüm özellik listesini (features.json) okuyup tek bir duman testiyle başlar. Ajan listede yalnızca "passes" ve "evidence" alanlarını değiştirebilir; factory check diğer alanları korur.','K','S1, S6','Anthropic uzun süren ajanlar; Strands'],
+ [2,'Kanıtsız "bitti" diyemeyen Stop hook','Stop hook factory check\'i çalıştırır ve oturumun dokunduğu her kontrol listesi satırı için taze kanıt ister. Ajana açık bir "yapamıyorum" çıkışı verilir.','K','S6','Spotify Honk; ImpossibleBench'],
+ [3,'Kanıt günlüğü','bin/factory exec sarmalayıcısı her kontrolün komutunu, çıkış kodunu, çıktı özetini ve ekran görüntüsü yolunu kaydeder. Kontrol listesi satırları düzyazıya değil bu kayda bağlanır.','K','S6, S3','Willison Showboat; Cognition'],
+ [4,'Hata düzeltmede önce ve sonra','Yeniden üretim düzeltilmemiş committe başarısız, düzeltmede başarılı olmalı; iki çıktı da kaydedilir.','K','S6','Strands; Cognition'],
+ [5,'CLAUDE.md kısa bir içindekiler tablosu','Her zaman yüklenen metin kısalır; kurallar ihtiyaç anında yüklenen skill dosyalarına taşınır. factory check bağlantıların çözüldüğünü kontrol eder.','K','S1','OpenAI 100 satırlık AGENTS.md; Gloaguen ve ark.'],
+ [6,'Kanıtla başlayan rapor kalıbı','Tek satır sonuç, kontroller tablosu ve kanıt bağlantıları, "ben bakmadım" listesi, bekleyen onaylar. Uzun ayrıntı dosyaya.','K','S3','Strands "aktarma değil sentez"; Amp'],
+ [7,'Yayında iki kuralı','WordPress.org sürüm onay e-postası her eklentide açık; SVN parolası ajanın okuyabileceği hiçbir yerde değil; güvenilmez metin (forum, issue, web) okuyan oturum yayın yetkisi tutmaz.','K','yayın güvenliği','Meta Rule of Two; npm saldırıları 2025'],
+ [8,'Çalışma defteri','Her iş bir görev numarası alır; runs.jsonl\'a süre, maliyet, token, sonuç ve kanıt yolları eklenir. factory status özetler.','K-O','S2, S7','Claude Code maliyet ve telemetri'],
+ [9,'Taze bağlamlı, salt okunur eleştirmen','Her skill için GOALS.md kabul ölçütleri. Ajan "bitti" deyince yazma aracı olmayan bir alt ajan yalnızca hedeflere ve diff\'e bakar; en fazla 3 tur, sonra açık kalanı raporlar.','O','S6','Strands hedef döngüsü; Anthropic değerlendirici'],
+ [10,'Gizli senaryolar','Ürün başına uçtan uca kullanıcı hikâyeleri, uygulayıcı ajana verilmez. Ayrı bir ajan Playwright ile Playground\'da çalıştırır, yalnızca geçti ve kaldı sayısını döndürür.','O','S6, S7','StrongDM senaryoları; ImpossibleBench'],
+ [11,'Sohbet yerine onay kuyruğu','Ajan yazma işlemlerini kendisi yapmaz; commit, push, sürüm, SVN önerilerini kanıtıyla bir kuyruk dosyasına bırakır. bin/factory approve listeler ve onaylananı çalıştırır.','O','S4, S3','GitHub Agentic Workflows; Strands izin listesi'],
+ [12,'Worktree\'lerde sınırlı paralel iş','Bağımsız işler (iki eklenti, kod ile benchmark) ayrı worktree ve ayrı Playground portunda; proje başına tek yazar, en fazla 2 düzeltme turu, --max-budget-usd sınırı.','O','S5, S7','OpenAI; Stripe; Willison'],
+ [13,'Zamanlanmış bakım işleri','Haftalık kit sapma kontrolü, haftalık kural taraması (onaya düşen küçük düzeltme dalı), günlük son 24 saat özeti.','O','S2, S7','Strands; OpenAI; Cognition'],
+ [14,'Tekrarlanan düzeltmeyi kurala çevir','Sahip aynı şeyi iki kez düzeltince ajan bir kit değişikliği önerir: kural, slop kalıbı ya da factory check testi. Reddedilen öneriler kaydedilir, tekrar getirilmez.','K','S7, S4','Cognition; Shopify; Strands'],
+ [15,'Fabrika regresyon testleri','Gerçek hatalardan 20 ile 50 küçük görev; kit ya da ajan değişince yeniden çalışır, tek şanslı geçiş yerine pass^3 raporlanır.','O-B','kit değişikliği','Anthropic eval yazısı'],
+ [16,'Göreve göre şartname','Hata düzeltme: bir kabul satırı ve önce başarısız bir kontrol. Küçük özellik: EARS biçiminde gereksinim ve görev listesi. Yeni ürün: gereksinim, tasarım, görevler.','K','sahip zamanı','Böckeler; Kiro'],
+ [17,'Model değişince düzeni yeniden dene','Yeni modelde bir düzen parçasını (ör. küçük düzeltmede eleştirmen) çıkarıp kalitenin korunup korunmadığına bak; maliyeti kaydet.','K','S7','Anthropic harness tasarımı']
+];
+document.getElementById('fixes').innerHTML=fixes.map(r=>`<tr id="f${r[0]}"><td class="c">${r[0]}</td><td class="k">${esc(r[1])}</td><td>${esc(r[2])}</td><td class="c">${esc(r[3])}</td><td>${esc(r[4])}</td><td class="small">${esc(r[5])}</td></tr>`).join('');
+
+const waves=[
+ ['Dalga 1','yaklaşık bir hafta',[1,5,2,3,6,7,8]],
+ ['Dalga 2','birkaç gün her biri',[9,10,11,12,4]],
+ ['Dalga 3','kit olgunlaştıkça',[13,14,16,15,17]]
+];
+const name=n=>fixes.find(f=>f[0]===n)[1];
+document.getElementById('waves').innerHTML=waves.map(w=>`<div class="w"><h3><span>${esc(w[0])}</span><span class="mut small">${esc(w[1])}</span></h3><ol>${w[2].map(n=>`<li><a href="#f${n}">${n}. ${esc(name(n))}</a></li>`).join('')}</ol></div>`).join('');
+
+const srcs=[
+ ['Strands Factory tanıtımı','https://strandsagents.com/blog/introducing-strands-factory/'],
+ ['Simon Willison, StrongDM software factory','https://simonwillison.net/2026/feb/7/software-factory/'],
+ ['OpenAI, Harness engineering','https://openai.com/index/harness-engineering/'],
+ ['Anthropic, Effective harnesses for long-running agents','https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents'],
+ ['Anthropic, Harness design for long-running apps','https://www.anthropic.com/engineering/harness-design-long-running-apps'],
+ ['Anthropic, Multi-agent research system','https://www.anthropic.com/engineering/multi-agent-research-system'],
+ ['Anthropic, Effective context engineering','https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents'],
+ ['Anthropic, Demystifying evals for AI agents','https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents'],
+ ['Anthropic, Claude Code auto mode','https://www.anthropic.com/engineering/claude-code-auto-mode'],
+ ['Anthropic, Claude Code sandboxing','https://www.anthropic.com/engineering/claude-code-sandboxing'],
+ ['Cognition, multi-agents working','https://cognition.com/blog/multi-agents-working'],
+ ['GitHub Agentic Workflows','https://blog.github.com/ai-and-ml/automate-repository-tasks-with-github-agentic-workflows/'],
+ ['ImpossibleBench','https://arxiv.org/html/2510.20270v1'],
+ ['METR, SWE-bench geçen PR\'lar birleştirilmezdi','https://metr.org/notes/2026-03-10-many-swe-bench-passing-prs-would-not-be-merged-into-main/'],
+ ['METR, deneyimli geliştirici RCT','https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/'],
+ ['Willison, paralel kodlama ajanları','https://simonwillison.net/2025/Oct/5/parallel-coding-agents/'],
+ ['Böckeler, SDD araçları','https://www.martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html'],
+ ['Kiro spec kavramları','https://kiro.dev/docs/specs/concepts'],
+ ['Meta, Agents Rule of Two','https://ai.meta.com/blog/practical-ai-agent-security/'],
+ ['WordPress.org sürüm onay e-postaları','https://developer.wordpress.org/plugins/wordpress-org/release-confirmation-emails/'],
+ ['Claude Code maliyet yönetimi','https://code.claude.com/docs/en/costs'],
+ ['Gloaguen ve ark., AGENTS.md etkisi','https://arxiv.org/abs/2602.11988'],
+ ['Osmani, agentic code review','https://addyosmani.com/blog/agentic-code-review/']
+];
+document.getElementById('srcs').innerHTML=srcs.map(s=>`<li><a href="${esc(s[1])}">${esc(s[0])}</a></li>`).join('');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""Software factory: gives every project its own Claude kit and checks it.
+
+  bin/factory new SLUG "Name" "One sentence"   new project folder with git and the full kit
+  bin/factory adopt SLUG "Name" "One sentence" add the kit to a project folder that already exists
+  bin/factory sync [SLUG]                      refresh the shared files from templates/kit
+  bin/factory check [SLUG]                     report what is missing, changed or leaking into the zip or SVN
+  bin/factory status [--json]                  one line per project (shown when a factory session starts)
+  bin/factory exec SLUG -- COMMAND             run a check in the project folder and keep its output as evidence
+  bin/factory hook start|stop                  Claude Code hooks: status and run ledger; stop also runs the gate
+
+Shared files are overwritten by sync: edit them in templates/kit. Project files (SKILL.md, design.md, status.md,
+progress.md) are written once and then belong to the project. No command commits, pushes or publishes anything.
+
+Evidence: `exec` writes runs/evidence/SLUG/ev-<time>.txt and a line in runs/SLUG.jsonl. A checklist row closed in
+the working tree needs evidence; an `ev-` id it cites must exist; its item and command may not change in the same
+change that closes it.
+"""
+import datetime
+import json
+import re
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+KIT = ROOT / "templates" / "kit"
+REGISTRY = ROOT / "projects.json"
+RUNS = ROOT / "runs"
+DONE = {"done", "ok", "pass", "passed", "released"}
+EV_ID = re.compile(r"\bev-\d{8}-\d{6}(?:-\d+)?\b")
+SLUG = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+IGNORES = ["dist/", "scratch/", "docs/ai/", "verify/.playground/", ".claude/settings.local.json", ".remember/", ".playwright-mcp/", "__pycache__/", ".DS_Store"]
+AGENT_FILE = re.compile(r"(^|/)(\.claude|\.remember|scratch|verify)(/|$)|(^|/)(CLAUDE|AGENTS|SKILL)[^/]*\.md$|(^|/)slop", re.I)
+
+
+def skill_dir(slug):
+    return f".claude/skills/{slug}"
+
+
+def shared(slug):
+    d = skill_dir(slug)
+    return {
+        "CLAUDE.md": "CLAUDE.md",
+        ".claude/settings.json": "settings.json",
+        ".claude/slop/rules.txt": "slop/rules.txt",
+        ".claude/slop/slop_check.py": "slop/slop_check.py",
+        f"{d}/working-rules.md": "working-rules.md",
+        f"{d}/wordpress-org.md": "wordpress-org.md",
+        f"{d}/report.md": "report.md",
+        "bin/svn-stage.sh": "svn-stage.sh",
+    }
+
+
+def own(slug):
+    d = skill_dir(slug)
+    return {f"{d}/{name}": name for name in ("SKILL.md", "design.md", "status.md", "progress.md")}
+
+
+def projects():
+    return json.loads(REGISTRY.read_text()) if REGISTRY.exists() else {}
+
+
+def render(template, slug, info):
+    text = (KIT / template).read_text(encoding="utf-8")
+    if template.startswith("slop/"):
+        return text
+    for key, value in (("SLUG", slug), ("NAME", info["name"]), ("SUMMARY", info["summary"]), ("DATE", datetime.date.today().isoformat())):
+        text = text.replace("{{%s}}" % key, value)
+    return text
+
+
+def write(slug, info, target, template):
+    path = ROOT / slug / target
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(render(template, slug, info), encoding="utf-8")
+    if target.endswith((".sh", ".py")):
+        path.chmod(0o755)
+    print(f"  wrote {slug}/{target}")
+
+
+def git(slug, *args):
+    return subprocess.run(["git", "-C", str(ROOT / slug), *args], capture_output=True, text=True)
+
+
+def open_to_git(slug):
+    """Let git see the kit: drop the old local excludes and ignore only what is private."""
+    exclude = ROOT / slug / ".git" / "info" / "exclude"
+    if exclude.exists():
+        lines = exclude.read_text().splitlines()
+        kept = [line for line in lines if line.strip() not in (".claude/", ".claude", "CLAUDE.md")]
+        if kept != lines:
+            exclude.write_text("\n".join(kept) + "\n")
+            print(f"  {slug}/.git/info/exclude no longer hides the kit")
+    path = ROOT / slug / ".gitignore"
+    lines = path.read_text().splitlines() if path.exists() else []
+    missing = [line for line in IGNORES if line not in lines]
+    if missing:
+        path.write_text("\n".join(lines + missing) + "\n")
+        print(f"  {slug}/.gitignore: added {', '.join(missing)}")
+
+
+def sync(slug, info):
+    for target, template in shared(slug).items():
+        path = ROOT / slug / target
+        if not path.exists() or path.read_text(encoding="utf-8") != render(template, slug, info):
+            write(slug, info, target, template)
+    for target, template in own(slug).items():
+        if not (ROOT / slug / target).exists():
+            write(slug, info, target, template)
+    open_to_git(slug)
+
+
+def add(slug, name, summary, is_new):
+    if not SLUG.match(slug):
+        sys.exit("The slug is lower case words joined with hyphens.")
+    everything = projects()
+    folder = ROOT / slug
+    if is_new and folder.exists():
+        sys.exit(f"{slug}/ already exists. Use: bin/factory adopt")
+    if not is_new and not folder.is_dir():
+        sys.exit(f"{slug}/ does not exist. Use: bin/factory new")
+    folder.mkdir(exist_ok=True)
+    if not (folder / ".git").exists():
+        subprocess.run(["git", "init", "-q", "-b", "main", str(folder)], check=True)
+    everything[slug] = {"name": name, "summary": summary}
+    REGISTRY.write_text(json.dumps(everything, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    ignore = ROOT / ".gitignore"
+    lines = ignore.read_text().splitlines() if ignore.exists() else []
+    if f"/{slug}/" not in lines:
+        ignore.write_text("\n".join(lines + [f"/{slug}/"]) + "\n")
+        print(f"  .gitignore: the factory repository ignores {slug}/ (it has its own)")
+    if is_new:
+        (folder / "checklist.md").write_text("# Checklist: 0.1.0 (first release)\n\nClose an item only with evidence (URL, what was visible, which check was clean).\n\n| # | Item | Page / command | Status | Evidence |\n|---|---|---|---|---|\n", encoding="utf-8")
+    sync(slug, everything[slug])
+
+
+def check(slug, info):
+    problems = []
+    folder = ROOT / slug
+    for target, template in shared(slug).items():
+        path = folder / target
+        if not path.exists():
+            problems.append(f"missing {target}")
+        elif path.read_text(encoding="utf-8") != render(template, slug, info):
+            problems.append(f"{target} differs from the template (edit templates/kit, then sync)")
+    for target in own(slug):
+        path = folder / target
+        if not path.exists():
+            problems.append(f"missing {target}")
+        elif re.search(r"\bTODO\b|\{\{", path.read_text(encoding="utf-8")):
+            problems.append(f"{target} still has TODO")
+    skill = folder / skill_dir(slug) / "SKILL.md"
+    if skill.exists() and not re.match(r"---\nname: %s\ndescription: Use when .+\n---\n" % re.escape(slug), skill.read_text(encoding="utf-8")):
+        problems.append("SKILL.md frontmatter needs name and 'description: Use when ...'")
+    for target in [*shared(slug), *own(slug)]:
+        if git(slug, "check-ignore", "-q", "--no-index", target).returncode == 0:
+            problems.append(f"git ignores {target}, so it would not reach GitHub")
+    for private in (".claude/settings.local.json", ".remember/x"):
+        if git(slug, "check-ignore", "-q", "--no-index", private).returncode != 0:
+            problems.append(f"git does not ignore {private}")
+    for path in folder.glob("dist/*.zip"):
+        with zipfile.ZipFile(path) as z:
+            problems += [f"{path.name} contains {n}" for n in z.namelist() if AGENT_FILE.search(n.split("/", 1)[-1])]
+    svn = ROOT / f"{slug}-svn"
+    if svn.is_dir():
+        for path in svn.rglob("*"):
+            rel = path.relative_to(svn).as_posix()
+            if not rel.startswith(".svn") and AGENT_FILE.search(rel):
+                problems.append(f"{svn.name}/{rel} must not be in SVN")
+    for path in sorted((folder / skill_dir(slug)).rglob("*")):
+        if path.is_file() and path.suffix in (".md", ".html", ".cjs", ".js", ".json") and "/Users/" in path.read_text(encoding="utf-8"):
+            problems.append(f"{path.relative_to(folder)} has a local path (the file is public)")
+    claude = folder / "CLAUDE.md"
+    if claude.exists():
+        for ref in re.findall(r"^@(\S+)", claude.read_text(encoding="utf-8"), re.M):
+            if not (folder / ref).exists():
+                problems.append(f"CLAUDE.md imports {ref}, which does not exist")
+    return problems + checklist_problems(slug)
+
+
+def checklist_rows(text):
+    """{(release heading, row number): (item, command, status, evidence)} for every checklist table row."""
+    rows, heading = {}, ""
+    for line in text.splitlines():
+        if line.startswith("#"):
+            heading = line.strip("# ").strip()
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.startswith("|") else []
+        if len(cells) >= 5 and cells[0].isdigit():
+            rows[(heading, cells[0])] = (cells[1], cells[2], cells[3].lower(), " ".join(cells[4:]))
+    return rows
+
+
+def evidence_exists(slug, ev):
+    return (RUNS / "evidence" / slug / f"{ev}.txt").exists()
+
+
+def checklist_problems(slug):
+    """Rows closed in the working tree must carry evidence, cite only real ev- ids and keep their definition."""
+    path = ROOT / slug / "checklist.md"
+    if not path.exists():
+        return []
+    head = git(slug, "show", "HEAD:checklist.md")
+    old = checklist_rows(head.stdout if head.returncode == 0 else "")
+    problems = []
+    for key, (item, command, status, evidence) in checklist_rows(path.read_text(encoding="utf-8")).items():
+        before = old.get(key)
+        if status not in DONE or (before and before[2] in DONE and before[3] == evidence):
+            continue
+        name = f"checklist {key[0]}, row {key[1]}"
+        if evidence.strip(" -") == "":
+            problems.append(f"{name} closed without evidence")
+        problems += [f"{name} cites {ev}, which is not in runs/evidence/{slug}/" for ev in EV_ID.findall(evidence) if not evidence_exists(slug, ev)]
+        if before and (before[0], before[1]) != (item, command):
+            problems.append(f"{name}: its definition (item or command) changed in the same change that closes it; show the owner")
+    return problems
+
+
+def append_jsonl(path, record):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def run_exec(slug, command):
+    """Run a check in the project folder, print its output, keep it as evidence and pass the exit code through."""
+    now = datetime.datetime.now()
+    ev = f"ev-{now:%Y%m%d-%H%M%S}"
+    n = 1
+    while evidence_exists(slug, ev):
+        n += 1
+        ev = f"ev-{now:%Y%m%d-%H%M%S}-{n}"
+    shell = len(command) == 1
+    done = subprocess.run(command[0] if shell else command, shell=shell, cwd=ROOT / slug, capture_output=True, text=True)
+    output = done.stdout + done.stderr
+    sys.stdout.write(output)
+    target = RUNS / "evidence" / slug / f"{ev}.txt"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shown = " ".join(command)
+    target.write_text(f"command: {shown}\nfolder: {slug}\nat: {now.isoformat(timespec='seconds')}\nexit: {done.returncode}\n\n{output}", encoding="utf-8")
+    append_jsonl(RUNS / f"{slug}.jsonl", {"type": "evidence", "id": ev, "at": now.isoformat(timespec="seconds"), "command": shown, "exit": done.returncode, "path": target.relative_to(ROOT).as_posix()})
+    print(f"\nevidence {ev} (exit {done.returncode})")
+    return done.returncode
+
+
+def stop_gate(payload):
+    """Block the end of a reply once while a project with uncommitted changes fails bin/factory check."""
+    if payload.get("stop_hook_active"):
+        return None
+    found = []
+    for slug, info in projects().items():
+        if (ROOT / slug).is_dir() and git(slug, "status", "--porcelain").stdout.strip():
+            found += [f"{slug}: {p}" for p in check(slug, info)]
+    if not found:
+        return None
+    return {"decision": "block", "reason": "bin/factory check fails for changed projects. Fix these, or tell the owner plainly that they are open:\n- " + "\n- ".join(found)}
+
+
+def record_session(payload):
+    """Append this session's wall time and token use to runs/sessions.jsonl."""
+    seen, tokens, stamps = set(), {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, []
+    path = Path(payload.get("transcript_path") or "")
+    if path.is_file():
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            try:
+                entry = json.loads(raw)
+            except ValueError:
+                continue
+            if entry.get("timestamp"):
+                stamps.append(entry["timestamp"])
+            message = entry.get("message") if entry.get("type") == "assistant" else None
+            if not isinstance(message, dict) or not message.get("usage") or message.get("id") in seen:
+                continue
+            seen.add(message.get("id"))
+            u = message["usage"]
+            tokens["input"] += u.get("input_tokens", 0)
+            tokens["output"] += u.get("output_tokens", 0)
+            tokens["cache_read"] += u.get("cache_read_input_tokens", 0)
+            tokens["cache_write"] += u.get("cache_creation_input_tokens", 0)
+    parse = lambda s: datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    minutes = round((parse(max(stamps)) - parse(min(stamps))).total_seconds() / 60, 1) if stamps else 0
+    append_jsonl(RUNS / "sessions.jsonl", {"at": datetime.datetime.now().isoformat(timespec="seconds"), "session": payload.get("session_id"), "minutes": minutes, "tokens": tokens})
+
+
+def hook(kind):
+    try:
+        payload = json.load(sys.stdin)
+    except ValueError:
+        payload = {}
+    if kind == "start":
+        status()
+        return 0
+    try:
+        record_session(payload)
+    except OSError:
+        pass
+    out = stop_gate(payload)
+    if out:
+        print(json.dumps(out))
+    return 0
+
+
+def unregistered():
+    known = projects()
+    return sorted(p.name for p in ROOT.iterdir() if (p / ".git").is_dir() and not p.name.startswith(".") and p.name not in known)
+
+
+def status_data():
+    data = []
+    for slug, info in projects().items():
+        folder = ROOT / slug
+        if not folder.is_dir():
+            data.append({"slug": slug, "name": info["name"], "missing": True})
+            continue
+        page = folder / skill_dir(slug) / "status.md"
+        version = re.search(r"^- Version: (.+)$", page.read_text(encoding="utf-8"), re.M) if page.exists() else None
+        listing = folder / "checklist.md"
+        rows = checklist_rows(listing.read_text(encoding="utf-8")) if listing.exists() else {}
+        last = list(rows)[-1][0] if rows else None
+        progress = folder / skill_dir(slug) / "progress.md"
+        entries = [l for l in progress.read_text(encoding="utf-8").splitlines() if l.startswith("## ")] if progress.exists() else []
+        data.append({
+            "slug": slug, "name": info["name"], "summary": info["summary"],
+            "version": version.group(1) if version else None,
+            "uncommitted": len(git(slug, "status", "--porcelain").stdout.splitlines()),
+            "kit_problems": check(slug, info),
+            "release": last,
+            "open_rows": sum(1 for k, r in rows.items() if k[0] == last and r[2] not in DONE),
+            "last_progress": entries[-1][3:] if entries else None,
+        })
+    return data
+
+
+def status(as_json=False):
+    data = status_data()
+    if as_json:
+        print(json.dumps(data, indent=1, ensure_ascii=False))
+        return
+    print("Software factory projects:")
+    for d in data:
+        if d.get("missing"):
+            print(f"- {d['slug']}: folder missing")
+            continue
+        problems = d["kit_problems"]
+        rows = f"; {d['open_rows']} open in {d['release']}" if d["open_rows"] else ""
+        print(f"- {d['slug']} ({d['name']}): {d['version'] or 'no status'}; {d['uncommitted']} uncommitted{rows}; kit {'ok' if not problems else str(len(problems)) + ' problems, run bin/factory check ' + d['slug']}")
+    for slug in unregistered():
+        print(f"- {slug}: no kit yet. Run bin/factory adopt {slug} \"Name\" \"One sentence\", then fill SKILL.md, design.md and status.md")
+
+
+def main(argv):
+    command, rest = (argv[0], argv[1:]) if argv else ("", [])
+    if command in ("new", "adopt") and len(rest) == 3:
+        add(*rest, is_new=command == "new")
+    elif command in ("sync", "check") and len(rest) <= 1:
+        everything = projects()
+        if rest and rest[0] not in everything:
+            sys.exit(f"{rest[0]} is not registered in projects.json")
+        failed = False
+        for slug in rest or everything:
+            if command == "sync":
+                print(slug)
+                sync(slug, everything[slug])
+                continue
+            problems = check(slug, everything[slug])
+            failed = failed or bool(problems)
+            print(f"{slug}: {'ok' if not problems else ''}")
+            for problem in problems:
+                print(f"  - {problem}")
+        return 1 if failed else 0
+    elif command == "status" and rest in ([], ["--json"]):
+        status(as_json=bool(rest))
+    elif command == "exec" and len(rest) >= 3 and rest[1] == "--":
+        if rest[0] not in projects():
+            sys.exit(f"{rest[0]} is not registered in projects.json")
+        return run_exec(rest[0], rest[2:])
+    elif command == "hook" and rest in (["start"], ["stop"]):
+        return hook(rest[0])
+    else:
+        sys.exit(__doc__)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
