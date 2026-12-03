@@ -1,7 +1,5 @@
-# Products live in their own repositories
-/hook-fuse/
-/table-block-sort/
-/speedup-meta-tables/
+# Products live in their own repositories. bin/factory lists their folders in .git/info/exclude,
+# so this file never names them.
 /*-svn/
 
 # Local only
@@ -15,3 +13,9 @@
 .claude/settings.local.json
 __pycache__/
 .DS_Store
+
+# The owner's own use of the factory: product list, design drafts, reading notes
+/projects.json
+/projects.local.json
+/docs/desk/
+/docs/research/osmani/

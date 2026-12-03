@@ -2,15 +2,23 @@
 """Software factory: gives every project its own Claude kit and checks it.
 
   bin/factory new SLUG "Name" "One sentence"   new project folder with git and the full kit
-  bin/factory adopt SLUG "Name" "One sentence" add the kit to a project folder that already exists
+  bin/factory adopt SLUG "Name" "One sentence" [PATH]
+                                               add the kit to a folder that already exists, here or at any full path
   bin/factory sync [SLUG]                      refresh the shared files from templates/kit
   bin/factory check [SLUG]                     report what is missing, changed or leaking into the zip or SVN
   bin/factory status [--json]                  one line per project (shown when a factory session starts)
   bin/factory exec SLUG -- COMMAND             run a check in the project folder and keep its output as evidence
+  bin/factory remove SLUG                      take a project out; its folder goes to runs/trash/ (left alone if it lives elsewhere)
+  bin/factory audit [--done]                   shared rule files by length and agents' rule proposals; --done records a pruning round
   bin/factory hook start|stop                  Claude Code hooks: status and run ledger; stop also runs the gate
 
 Shared files are overwritten by sync: edit them in templates/kit. Project files (SKILL.md, design.md, status.md,
 progress.md) are written once and then belong to the project. No command commits, pushes or publishes anything.
+
+Private to this machine: every project has a `.factory/` folder that its git ignores. `.factory/project.env` keeps
+the repository, CI/CD and server facts in a fixed order (read from the project's git where it can be, never
+overwriting a value the owner wrote); `.factory/rules.md` keeps rules that apply only inside the factory. The full
+path of a project that lives outside this folder is kept in projects.local.json, which the factory's git ignores.
 
 Evidence: `exec` writes runs/evidence/SLUG/ev-<time>.txt and a line in runs/SLUG.jsonl. A checklist row closed in
 the working tree needs evidence; an `ev-` id it cites must exist; its item and command may not change in the same
@@ -28,11 +36,12 @@ ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "templates" / "kit"
 REGISTRY = ROOT / "projects.json"
 RUNS = ROOT / "runs"
+LOCAL = ROOT / "projects.local.json"
 DONE = {"done", "ok", "pass", "passed", "released"}
 EV_ID = re.compile(r"\bev-\d{8}-\d{6}(?:-\d+)?\b")
 SLUG = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
-IGNORES = ["dist/", "scratch/", "docs/ai/", "verify/.playground/", ".claude/settings.local.json", ".remember/", ".playwright-mcp/", "__pycache__/", ".DS_Store"]
-AGENT_FILE = re.compile(r"(^|/)(\.claude|\.remember|scratch|verify)(/|$)|(^|/)(CLAUDE|AGENTS|SKILL)[^/]*\.md$|(^|/)slop", re.I)
+IGNORES = [".factory/", "dist/", "scratch/", "docs/ai/", "verify/.playground/", ".claude/settings.local.json", ".remember/", ".playwright-mcp/", "__pycache__/", ".DS_Store"]
+AGENT_FILE = re.compile(r"(^|/)(\.claude|\.factory|\.remember|scratch|verify)(/|$)|(^|/)(CLAUDE|AGENTS|SKILL)[^/]*\.md$|(^|/)slop", re.I)
 
 
 def skill_dir(slug):
@@ -47,6 +56,7 @@ def shared(slug):
         ".claude/slop/rules.txt": "slop/rules.txt",
         ".claude/slop/slop_check.py": "slop/slop_check.py",
         f"{d}/working-rules.md": "working-rules.md",
+        f"{d}/verification.md": "verification.md",
         f"{d}/wordpress-org.md": "wordpress-org.md",
         f"{d}/report.md": "report.md",
         "bin/svn-stage.sh": "svn-stage.sh",
@@ -58,8 +68,76 @@ def own(slug):
     return {f"{d}/{name}": name for name in ("SKILL.md", "design.md", "status.md", "progress.md")}
 
 
+def private(slug):
+    """Files only the factory on this machine reads: written once, never in git."""
+    return {".factory/rules.md": "local-rules.md"}
+
+
+# The fixed shape of .factory/project.env. Passwords and tokens do not belong in it.
+ENV_KEYS = ("FACTORY_SLUG", "FACTORY_NAME", "FACTORY_PATH", "FACTORY_ADDED",
+            "REPO_URL", "REPO_OWNER", "REPO_NAME", "REPO_BRANCH", "REPO_VISIBILITY",
+            "CI_PROVIDER", "CI_WORKFLOWS", "CI_URL",
+            "CD_TARGET", "CD_COMMAND", "SVN_DIR", "SVN_URL",
+            "SERVER_HOST", "SERVER_USER", "SERVER_PATH", "SERVER_URL", "STAGING_URL")
+ENV_HEAD = "# Written by bin/factory, private to this machine (git ignores .factory/). KEY=value, one per line, fixed order.\n# Empty values are filled from the project's git when they can be; a value you write is kept. No passwords or tokens here.\n"
+
+
 def projects():
     return json.loads(REGISTRY.read_text()) if REGISTRY.exists() else {}
+
+
+def ignore_file():
+    """Where the factory hides product folders from its own git: .git/info/exclude, which is never committed, so a
+    public copy of the factory does not list its owner's products. Without a git folder, .gitignore."""
+    return ROOT / ".git" / "info" / "exclude" if (ROOT / ".git").is_dir() else ROOT / ".gitignore"
+
+
+def folder(slug):
+    """Where the project lives: its own full path when it was adopted from elsewhere, else a folder of the factory."""
+    local = json.loads(LOCAL.read_text()) if LOCAL.exists() else {}
+    path = (local.get(slug) or {}).get("path")
+    return Path(path) if path else ROOT / slug
+
+
+def read_env(slug):
+    path = folder(slug) / ".factory" / "project.env"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    return dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+
+
+def found_env(slug, info):
+    """What the project itself says: its git remote and branch, CI workflows, SVN folder, release target."""
+    where = folder(slug)
+    url = git(slug, "remote", "get-url", "origin").stdout.strip()
+    parts = re.search(r"[:/]([^/:]+)/([^/]+?)(\.git)?/?$", url)
+    flows = sorted(p.name for p in (where / ".github" / "workflows").glob("*.y*ml"))
+    svn = where.parent / f"{slug}-svn"
+    svn_url = subprocess.run(["svn", "info", "--show-item", "url", str(svn)], capture_output=True, text=True).stdout.strip() if (svn / ".svn").is_dir() else ""
+    return {
+        "REPO_URL": url, "REPO_OWNER": parts.group(1) if parts else "", "REPO_NAME": parts.group(2) if parts else "",
+        "REPO_BRANCH": git(slug, "branch", "--show-current").stdout.strip(),
+        "CI_PROVIDER": "github-actions" if flows else "", "CI_WORKFLOWS": ",".join(flows),
+        "CD_TARGET": "wordpress.org" if (where / "readme.txt").exists() and (where / f"{slug}.php").exists() else "",
+        "CD_COMMAND": "bin/svn-stage.sh" if (where / "bin" / "svn-stage.sh").exists() and svn.is_dir() else "",
+        "SVN_DIR": str(svn) if svn.is_dir() else "", "SVN_URL": svn_url,
+    }
+
+
+def write_env(slug, info, values=None):
+    """Rewrite .factory/project.env in its fixed order. The owner's values win, then `values`, then what git says."""
+    old = read_env(slug)
+    new = {key: old.get(key, "") for key in ENV_KEYS}
+    for key, value in {**found_env(slug, info), **(values or {})}.items():
+        if value and (not new.get(key) or key in (values or {})):
+            new[key] = value
+    new.update({"FACTORY_SLUG": slug, "FACTORY_NAME": info["name"], "FACTORY_PATH": str(folder(slug)), "FACTORY_ADDED": old.get("FACTORY_ADDED") or datetime.date.today().isoformat()})
+    extra = [f"{k}={v}" for k, v in old.items() if k not in ENV_KEYS]
+    text = ENV_HEAD + "".join(f"{k}={str(new[k]).splitlines()[0] if new[k] else ''}\n" for k in ENV_KEYS) + "".join(line + "\n" for line in extra)
+    path = folder(slug) / ".factory" / "project.env"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
+        print(f"  wrote {slug}/.factory/project.env")
 
 
 def render(template, slug, info):
@@ -72,7 +150,7 @@ def render(template, slug, info):
 
 
 def write(slug, info, target, template):
-    path = ROOT / slug / target
+    path = folder(slug) / target
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render(template, slug, info), encoding="utf-8")
     if target.endswith((".sh", ".py")):
@@ -81,19 +159,19 @@ def write(slug, info, target, template):
 
 
 def git(slug, *args):
-    return subprocess.run(["git", "-C", str(ROOT / slug), *args], capture_output=True, text=True)
+    return subprocess.run(["git", "-C", str(folder(slug)), *args], capture_output=True, text=True)
 
 
 def open_to_git(slug):
     """Let git see the kit: drop the old local excludes and ignore only what is private."""
-    exclude = ROOT / slug / ".git" / "info" / "exclude"
+    exclude = folder(slug) / ".git" / "info" / "exclude"
     if exclude.exists():
         lines = exclude.read_text().splitlines()
         kept = [line for line in lines if line.strip() not in (".claude/", ".claude", "CLAUDE.md")]
         if kept != lines:
             exclude.write_text("\n".join(kept) + "\n")
             print(f"  {slug}/.git/info/exclude no longer hides the kit")
-    path = ROOT / slug / ".gitignore"
+    path = folder(slug) / ".gitignore"
     lines = path.read_text().splitlines() if path.exists() else []
     missing = [line for line in IGNORES if line not in lines]
     if missing:
@@ -103,79 +181,120 @@ def open_to_git(slug):
 
 def sync(slug, info):
     for target, template in shared(slug).items():
-        path = ROOT / slug / target
+        path = folder(slug) / target
         if not path.exists() or path.read_text(encoding="utf-8") != render(template, slug, info):
             write(slug, info, target, template)
-    for target, template in own(slug).items():
-        if not (ROOT / slug / target).exists():
+    for target, template in {**own(slug), **private(slug)}.items():
+        if not (folder(slug) / target).exists():
             write(slug, info, target, template)
     open_to_git(slug)
+    write_env(slug, info)
 
 
-def add(slug, name, summary, is_new):
+def add(slug, name, summary, is_new, path=None):
     if not SLUG.match(slug):
         sys.exit("The slug is lower case words joined with hyphens.")
     everything = projects()
-    folder = ROOT / slug
-    if is_new and folder.exists():
+    if path:
+        target = Path(path).expanduser()
+        if is_new or not target.is_absolute() or not target.is_dir():
+            sys.exit(f"{path} is not the full path of an existing folder (a path is only for adopt).")
+        if slug in everything:
+            sys.exit(f"{slug} is already registered.")
+        if target.resolve() != (ROOT / slug).resolve():
+            local = json.loads(LOCAL.read_text()) if LOCAL.exists() else {}
+            local[slug] = {"path": str(target.resolve())}
+            LOCAL.write_text(json.dumps(local, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    where = folder(slug)
+    if is_new and where.exists():
         sys.exit(f"{slug}/ already exists. Use: bin/factory adopt")
-    if not is_new and not folder.is_dir():
+    if not is_new and not where.is_dir():
         sys.exit(f"{slug}/ does not exist. Use: bin/factory new")
-    folder.mkdir(exist_ok=True)
-    if not (folder / ".git").exists():
-        subprocess.run(["git", "init", "-q", "-b", "main", str(folder)], check=True)
+    where.mkdir(exist_ok=True)
+    if not (where / ".git").exists():
+        subprocess.run(["git", "init", "-q", "-b", "main", str(where)], check=True)
     everything[slug] = {"name": name, "summary": summary}
     REGISTRY.write_text(json.dumps(everything, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    ignore = ROOT / ".gitignore"
+    ignore = ignore_file()
     lines = ignore.read_text().splitlines() if ignore.exists() else []
-    if f"/{slug}/" not in lines:
-        ignore.write_text("\n".join(lines + [f"/{slug}/"]) + "\n")
-        print(f"  .gitignore: the factory repository ignores {slug}/ (it has its own)")
+    wanted = [line for line in ([f"/{slug}/"] if where.parent == ROOT else []) + ["/projects.local.json"] if line not in lines]
+    if wanted:
+        ignore.parent.mkdir(parents=True, exist_ok=True)
+        ignore.write_text("\n".join(lines + wanted) + "\n")
+        print(f"  {ignore.relative_to(ROOT)}: the factory repository ignores {', '.join(wanted)}")
     if is_new:
-        (folder / "checklist.md").write_text("# Checklist: 0.1.0 (first release)\n\nClose an item only with evidence (URL, what was visible, which check was clean).\n\n| # | Item | Page / command | Status | Evidence |\n|---|---|---|---|---|\n", encoding="utf-8")
+        (where / "checklist.md").write_text("# Checklist: 0.1.0 (first release)\n\nClose an item only with evidence (URL, what was visible, which check was clean).\n\n| # | Item | Page / command | Status | Evidence |\n|---|---|---|---|---|\n", encoding="utf-8")
     sync(slug, everything[slug])
+
+
+def remove(slug):
+    """Take a project out of the factory. A folder the factory holds is moved to runs/trash/ (nothing is deleted);
+    a folder that lives elsewhere is left where it is. Returns the trash path, or None."""
+    everything = projects()
+    if slug not in everything:
+        sys.exit(f"{slug} is not registered in projects.json")
+    where, held = folder(slug), folder(slug).parent == ROOT
+    del everything[slug]
+    REGISTRY.write_text(json.dumps(everything, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    local = json.loads(LOCAL.read_text()) if LOCAL.exists() else {}
+    if local.pop(slug, None) is not None:
+        LOCAL.write_text(json.dumps(local, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    ignore = ignore_file()
+    if ignore.exists() and f"/{slug}/" in ignore.read_text().splitlines():
+        ignore.write_text("\n".join(l for l in ignore.read_text().splitlines() if l != f"/{slug}/") + "\n")
+    if not held or not where.is_dir():
+        return None
+    trash = RUNS / "trash" / f"{slug}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
+    trash.parent.mkdir(parents=True, exist_ok=True)
+    where.rename(trash)
+    return trash
 
 
 def check(slug, info):
     problems = []
-    folder = ROOT / slug
+    where = folder(slug)
     for target, template in shared(slug).items():
-        path = folder / target
+        path = where / target
         if not path.exists():
             problems.append(f"missing {target}")
         elif path.read_text(encoding="utf-8") != render(template, slug, info):
             problems.append(f"{target} differs from the template (edit templates/kit, then sync)")
     for target in own(slug):
-        path = folder / target
+        path = where / target
         if not path.exists():
             problems.append(f"missing {target}")
         elif re.search(r"\bTODO\b|\{\{", path.read_text(encoding="utf-8")):
             problems.append(f"{target} still has TODO")
-    skill = folder / skill_dir(slug) / "SKILL.md"
+    skill = where / skill_dir(slug) / "SKILL.md"
     if skill.exists() and not re.match(r"---\nname: %s\ndescription: Use when .+\n---\n" % re.escape(slug), skill.read_text(encoding="utf-8")):
         problems.append("SKILL.md frontmatter needs name and 'description: Use when ...'")
     for target in [*shared(slug), *own(slug)]:
         if git(slug, "check-ignore", "-q", "--no-index", target).returncode == 0:
             problems.append(f"git ignores {target}, so it would not reach GitHub")
-    for private in (".claude/settings.local.json", ".remember/x"):
-        if git(slug, "check-ignore", "-q", "--no-index", private).returncode != 0:
-            problems.append(f"git does not ignore {private}")
-    for path in folder.glob("dist/*.zip"):
+    for hidden in (".claude/settings.local.json", ".remember/x", ".factory/project.env"):
+        if git(slug, "check-ignore", "-q", "--no-index", hidden).returncode != 0:
+            problems.append(f"git does not ignore {hidden}")
+    for target in [".factory/project.env", *private(slug)]:
+        if not (where / target).exists():
+            problems.append(f"missing {target} (run bin/factory sync {slug})")
+    if git(slug, "ls-files", ".factory").stdout.strip():
+        problems.append(".factory/ is tracked by git: it is private, remove it from the index")
+    for path in where.glob("dist/*.zip"):
         with zipfile.ZipFile(path) as z:
             problems += [f"{path.name} contains {n}" for n in z.namelist() if AGENT_FILE.search(n.split("/", 1)[-1])]
-    svn = ROOT / f"{slug}-svn"
+    svn = where.parent / f"{slug}-svn"
     if svn.is_dir():
         for path in svn.rglob("*"):
             rel = path.relative_to(svn).as_posix()
             if not rel.startswith(".svn") and AGENT_FILE.search(rel):
                 problems.append(f"{svn.name}/{rel} must not be in SVN")
-    for path in sorted((folder / skill_dir(slug)).rglob("*")):
+    for path in sorted((where / skill_dir(slug)).rglob("*")):
         if path.is_file() and path.suffix in (".md", ".html", ".cjs", ".js", ".json") and "/Users/" in path.read_text(encoding="utf-8"):
-            problems.append(f"{path.relative_to(folder)} has a local path (the file is public)")
-    claude = folder / "CLAUDE.md"
+            problems.append(f"{path.relative_to(where)} has a local path (the file is public)")
+    claude = where / "CLAUDE.md"
     if claude.exists():
         for ref in re.findall(r"^@(\S+)", claude.read_text(encoding="utf-8"), re.M):
-            if not (folder / ref).exists():
+            if not (where / ref).exists():
                 problems.append(f"CLAUDE.md imports {ref}, which does not exist")
     return problems + checklist_problems(slug)
 
@@ -199,7 +318,7 @@ def evidence_exists(slug, ev):
 
 def checklist_problems(slug):
     """Rows closed in the working tree must carry evidence, cite only real ev- ids and keep their definition."""
-    path = ROOT / slug / "checklist.md"
+    path = folder(slug) / "checklist.md"
     if not path.exists():
         return []
     head = git(slug, "show", "HEAD:checklist.md")
@@ -233,7 +352,7 @@ def run_exec(slug, command):
         n += 1
         ev = f"ev-{now:%Y%m%d-%H%M%S}-{n}"
     shell = len(command) == 1
-    done = subprocess.run(command[0] if shell else command, shell=shell, cwd=ROOT / slug, capture_output=True, text=True)
+    done = subprocess.run(command[0] if shell else command, shell=shell, cwd=folder(slug), capture_output=True, text=True)
     output = done.stdout + done.stderr
     sys.stdout.write(output)
     target = RUNS / "evidence" / slug / f"{ev}.txt"
@@ -251,7 +370,7 @@ def stop_gate(payload):
         return None
     found = []
     for slug, info in projects().items():
-        if (ROOT / slug).is_dir() and git(slug, "status", "--porcelain").stdout.strip():
+        if (folder(slug)).is_dir() and git(slug, "status", "--porcelain").stdout.strip():
             found += [f"{slug}: {p}" for p in check(slug, info)]
     if not found:
         return None
@@ -307,27 +426,76 @@ def unregistered():
     return sorted(p.name for p in ROOT.iterdir() if (p / ".git").is_dir() and not p.name.startswith(".") and p.name not in known)
 
 
+PHASES = ("design", "code", "test", "ci", "cd")
+
+
+def last_evidence(slug):
+    """The newest evidence record in runs/SLUG.jsonl, or None."""
+    path = RUNS / f"{slug}.jsonl"
+    found = None
+    for raw in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            continue
+        if entry.get("type") == "evidence":
+            found = {k: entry.get(k) for k in ("id", "at", "exit", "command")}
+    return found
+
+
+def phases(slug, version, uncommitted, commit, done, total, evidence):
+    """Where the development loop stands: ok, cur (being worked on), fail or na (not there yet) per step.
+
+    Read from what exists: the kit pages, the working tree, the checklist with its evidence, a CI workflow and the
+    released version. A `- Phase: <step>` line in status.md marks that step as the current one.
+    """
+    where = folder(slug)
+    pages = [where / skill_dir(slug) / name for name in ("SKILL.md", "design.md")]
+    designed = all(p.exists() and not re.search(r"\bTODO\b|\{\{", p.read_text(encoding="utf-8")) for p in pages)
+    out = {"design": "ok" if designed else "cur"}
+    out["code"] = "na" if not commit and not uncommitted else "cur" if uncommitted else "ok"
+    out["test"] = "na" if not total else "fail" if evidence and evidence.get("exit") else "cur" if done < total else "ok"
+    out["ci"] = "ok" if any((where / ".github" / "workflows").glob("*.y*ml")) else "na"
+    released = bool(version) and "released" in version and "not released" not in version
+    out["cd"] = "ok" if released else "na"
+    page = where / skill_dir(slug) / "status.md"
+    mark = re.search(r"^- Phase: (\w+)", page.read_text(encoding="utf-8"), re.M) if page.exists() else None
+    if mark and mark.group(1) in PHASES:
+        out[mark.group(1)] = "cur"
+    return out
+
+
 def status_data():
     data = []
     for slug, info in projects().items():
-        folder = ROOT / slug
-        if not folder.is_dir():
+        where = folder(slug)
+        if not where.is_dir():
             data.append({"slug": slug, "name": info["name"], "missing": True})
             continue
-        page = folder / skill_dir(slug) / "status.md"
+        page = where / skill_dir(slug) / "status.md"
         version = re.search(r"^- Version: (.+)$", page.read_text(encoding="utf-8"), re.M) if page.exists() else None
-        listing = folder / "checklist.md"
+        listing = where / "checklist.md"
         rows = checklist_rows(listing.read_text(encoding="utf-8")) if listing.exists() else {}
         last = list(rows)[-1][0] if rows else None
-        progress = folder / skill_dir(slug) / "progress.md"
+        progress = where / skill_dir(slug) / "progress.md"
         entries = [l for l in progress.read_text(encoding="utf-8").splitlines() if l.startswith("## ")] if progress.exists() else []
+        current = [r for k, r in rows.items() if k[0] == last]
+        done = sum(1 for r in current if r[2] in DONE)
+        uncommitted = len(git(slug, "status", "--porcelain").stdout.splitlines())
+        commit = git(slug, "rev-parse", "--short", "HEAD").stdout.strip() or None
+        evidence = last_evidence(slug)
         data.append({
             "slug": slug, "name": info["name"], "summary": info["summary"],
             "version": version.group(1) if version else None,
-            "uncommitted": len(git(slug, "status", "--porcelain").stdout.splitlines()),
+            "commit": commit,
+            "uncommitted": uncommitted,
             "kit_problems": check(slug, info),
             "release": last,
-            "open_rows": sum(1 for k, r in rows.items() if k[0] == last and r[2] not in DONE),
+            "open_rows": len(current) - done,
+            "done_rows": done,
+            "total_rows": len(current),
+            "last_evidence": evidence,
+            "phases": phases(slug, version.group(1) if version else None, uncommitted, commit, done, len(current), evidence),
             "last_progress": entries[-1][3:] if entries else None,
         })
     return data
@@ -350,10 +518,27 @@ def status(as_json=False):
         print(f"- {slug}: no kit yet. Run bin/factory adopt {slug} \"Name\" \"One sentence\", then fill SKILL.md, design.md and status.md")
 
 
+def audit(done=False):
+    """The shared rule files and what waits to be decided about them. Rules only grow unless someone prunes them."""
+    stamp = RUNS / "audit.json"
+    last = json.loads(stamp.read_text())["at"] if stamp.exists() else None
+    if done:
+        RUNS.mkdir(parents=True, exist_ok=True)
+        last = datetime.datetime.now().isoformat(timespec="seconds")
+        stamp.write_text(json.dumps({"at": last}))
+    files = [{"file": p.name, "lines": len(p.read_text(encoding="utf-8").splitlines())} for p in sorted(KIT.glob("*.md"))]
+    for f in files:
+        f["long"] = f["lines"] > 60
+    kept = RUNS / "desk" / "proposals.jsonl"
+    proposals = [json.loads(l) for l in (kept.read_text(encoding="utf-8").splitlines() if kept.exists() else []) if l.strip()]
+    age = (datetime.datetime.now() - datetime.datetime.fromisoformat(last)).days if last else None
+    return {"last": last, "due": age is None or age >= 30, "files": files, "proposals": [p for p in proposals if not last or p["at"] > last]}
+
+
 def main(argv):
     command, rest = (argv[0], argv[1:]) if argv else ("", [])
-    if command in ("new", "adopt") and len(rest) == 3:
-        add(*rest, is_new=command == "new")
+    if command in ("new", "adopt") and (len(rest) == 3 or (command == "adopt" and len(rest) == 4)):
+        add(*rest[:3], is_new=command == "new", path=rest[3] if len(rest) == 4 else None)
     elif command in ("sync", "check") and len(rest) <= 1:
         everything = projects()
         if rest and rest[0] not in everything:
@@ -376,6 +561,19 @@ def main(argv):
         if rest[0] not in projects():
             sys.exit(f"{rest[0]} is not registered in projects.json")
         return run_exec(rest[0], rest[2:])
+    elif command == "remove" and len(rest) == 1:
+        trash = remove(rest[0])
+        print(f"{rest[0]} is no longer in the factory. " + (f"Its folder is in {trash}" if trash else "Its folder was left where it is."))
+    elif command == "audit" and rest in ([], ["--done"]):
+        out = audit(done=bool(rest))
+        print(f"last audit: {out['last'] or 'never'}{'  (due: a month has passed)' if out['due'] else ''}")
+        for f in out["files"]:
+            print(f"  {f['lines']:4d}  templates/kit/{f['file']}{'  over 60 lines: prune' if f['long'] else ''}")
+        print(f"proposals from agents since then: {len(out['proposals'])}")
+        for p in out["proposals"]:
+            print(f"  - [{p['slug']} -> {p['where']}] {p['text']}")
+        if not rest:
+            print("For each rule: archive, remove, run a real task without it, then keep or restore. Record the round with: bin/factory audit --done")
     elif command == "hook" and rest in (["start"], ["stop"]):
         return hook(rest[0])
     else:

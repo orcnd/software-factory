@@ -21,6 +21,9 @@ Do not recite the list unless asked. When the owner asks where things stand, rea
 2. Before touching it, read in its folder: `.claude/skills/<slug>/SKILL.md`, `working-rules.md`, `status.md`, plus
    `design.md` for anything visible and `wordpress-org.md` for a release. Those files are the project's rules and win
    over your habits. The project's own hooks and CLAUDE.md are not loaded in a factory session, so the reading is yours.
+   Read `.factory/rules.md` and `.factory/project.env` there too: rules and facts (repository, CI/CD, server) that
+   apply only inside the factory. That folder is private: git ignores it, and nothing from it goes into a tracked
+   file, a zip or SVN. A project adopted from elsewhere lives at the `FACTORY_PATH` in that file, not in this folder.
 3. Do the work yourself. Start a subagent only for independent work that can run in parallel or a review that should
    not be anchored on yours; give it the project folder and tell it to read those files first. You relay its result,
    checked.

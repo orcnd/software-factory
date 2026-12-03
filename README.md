@@ -51,29 +51,99 @@ flowchart LR
 | Command | Does |
 |---|---|
 | `bin/factory new <slug> "<Name>" "<One sentence>"` | New product folder with git and the full kit |
-| `bin/factory adopt <slug> "<Name>" "<One sentence>"` | Adds the kit to a folder that already exists |
+| `bin/factory adopt <slug> "<Name>" "<One sentence>" [path]` | Adds the kit to a folder that already exists, here or at any full path |
 | `bin/factory sync [slug]` | Refreshes the shared files from `templates/kit` |
 | `bin/factory check [slug]` | Missing or edited kit files, TODOs, local paths in public files, agent files in a zip or SVN, broken imports, checklist rows without evidence |
 | `bin/factory status [--json]` | One line per product: version, uncommitted files, open checklist rows, kit state |
 | `bin/factory exec <slug> -- <command>` | Runs a check and keeps its output as evidence |
 | `bin/factory hook start\|stop` | The Claude Code hooks in `.claude/settings.json` |
+| `bin/desk [--port 8770] [--open]` | The desk: a local page (127.0.0.1 only) that shows every product and runs the commands above, agents and decisions |
 
 No command commits, pushes or publishes. Tests: `python3 -m unittest discover -s tests`.
+
+## The desk
+
+`bin/desk --open` serves `desk/` on this machine. The table is `bin/factory status --json` plus each plugin's public
+WordPress.org record; the keys run `check`, `sync`, `exec`, `bin/build-zip.sh` and `bin/svn-stage.sh`; the form runs
+`new` or `adopt`. The switch on a row starts a headless Claude Code session in that product's folder. An agent cannot
+commit, push, publish or install: when it needs such a step it ends its turn with a decision that carries the exact
+command, and only the owner's approval of that ticket runs it (the output is kept as evidence) before the agent is
+resumed. Every agent reply has a compact version for the screen and a full one. The desk's records, the monthly budget
+and the allow list are in `runs/desk/` (not in git).
+
+### The product page
+
+Double-click a row, or select it and press "Detay", to open that product's page (`#p/<slug>` in the address). On the
+left is the conversation with the product's agent: what the owner wrote, what the agent answered, the desk's own
+results and the decision blocks with their keys, in one thread. On the right are the cycle, the checklist (run a
+row's command as evidence, or hand the row to the agent), the working tree (diff, a commit proposal from the agent, a
+push ticket), release health, the product's tickets, kit and spend.
+
+Agents show what they did instead of narrating it. Every reply carries a `steps` block (each thing done, in order,
+with the command or evidence id that proves it), and when they apply `files` (lines added and removed), `checks`
+(checklist rows), `facts` (the few numbers that matter) and `code` (at most 12 lines of real output). Text is one
+sentence for the title, one for the lead and at most two per section. The contract is `PROTOCOL` and `SCHEMA` in
+`bin/desk`; the page draws the blocks in `desk/app.js` (`G`).
+
+### Removing a project, and reading a repository from GitHub
+
+"Sil…" on the product page takes a product out of the factory once the owner types its slug (`bin/factory remove
+SLUG` does the same). Its folder is moved to `runs/trash/<slug>-<time>/`, never deleted; a folder that lives outside
+the factory is left where it is. The GitHub repository, the SVN folder and the WordPress.org listing are not touched.
+
+In the new project form the repository field takes a name, `owner/name` or a github.com address. The desk asks
+GitHub (`gh repo view`) as the owner types: when the repository exists, the empty fields (name, slug, sentence,
+description, visibility) are filled from it and the ticket becomes `git remote add origin ...` instead of
+`gh repo create`. Nothing is cloned.
+
+### What the desk does around an agent
+
+These came from reading Addy Osmani's articles on loops, harnesses and verification
+(`docs/research/osmani/index.html`, notes next to it). Settings are in `runs/desk/config.json`.
+
+| Rule | What happens | Setting |
+|---|---|---|
+| Maker and checker | After a turn that changed code, a second agent with a fresh context and read-only tools reads the diff. An objection turns the message into an error. Turns that touched only docs are not reviewed | `verify`, `verify_budget_usd` |
+| Goal | "Ajana ver" on a checklist row sends the row as a goal: done when its command ends with exit 0, three attempts at most, the row and the tests may not be edited. The agent restates the goal in its reply | |
+| Stop | The same command with the same result three times in a row stops the turn. A message warns at 85% of the monthly budget | `stall`, `budget_usd` |
+| Ratchet | After each turn the desk compares checklist rows and tests with their state before it: a removed, reworded or added row, a deleted test or a skipped test is reported as an error | |
+| Size | A turn over 100 changed lines is flagged and the owner is told to ask for a split | `diff_limit` |
+| Limit | No more than three agents run at once | `max_agents` |
+| Log | Turn starts, turn ends, decisions and evidence go to `runs/<slug>.jsonl`; a new turn starts with the last ten | |
+| Decisions | An approved step that cannot be undone is appended to the product's `.claude/skills/<slug>/decisions.md` | |
+| Pulse | Once a day: unanswered WordPress.org support threads, an outdated "Tested up to", a version that differs from the listed one. A finding is reported once. Once a week, the commits of the last seven days | `pulse_hours` |
+| Proposal | An agent may end its reply with one rule it would add. It is shown in the message and kept for the audit | |
+
+`bin/factory audit` lists the shared rule files with their length, and the proposals agents made since the last
+audit. Prune once a month: archive, remove, run a real task without the rule, keep or restore, then
+`bin/factory audit --done`. `templates/kit/verification.md` holds the rules for checks: one `verify/run` command,
+properties, comparisons with the old behaviour, and what an agent may not do to get a pass.
+
+## What stays private
+
+Every product has a `.factory/` folder that its own git ignores (`bin/factory check` fails if it could reach git, a zip
+or SVN). `.factory/project.env` keeps the repository, CI/CD and server facts in a fixed order: empty values are filled
+from the product's git, a value the owner writes is kept, and passwords do not belong in it. `.factory/rules.md` keeps
+the rules that apply only when the factory works on that product. `bin/factory adopt` also takes the full path of a
+folder outside the factory; that path is kept in `projects.local.json`, which the factory's git ignores.
 
 ## Layout
 
 ```
 bin/factory                 the generator and checker (Python, standard library only)
+bin/desk                    the desk server (Python, standard library only)
+desk/                       the desk page it serves
 templates/kit/              shared rules, skill templates, hooks, slop checker, report shapes
 .claude/agents/factory.md   the interface agent
 .claude/settings.json       hooks for a factory session
 docs/landing/               two research pages: how to improve the factory, how the agent should talk to the owner
 docs/research/              the notes behind them, with sources
-projects.json               the product list
 tests/                      tests for bin/factory
 ```
 
-Products, their SVN working copies, the local lab, `runs/` and `gates/` are not part of this repository.
+Products, their SVN working copies, the local lab, `runs/` and `gates/` are not part of this repository. Neither is
+your product list: `projects.json` is written by the first `bin/factory new` and ignored by git, and product folders
+are listed in `.git/info/exclude`, so a clone starts empty and a fork never names its owner's products.
 
 ## What comes next
 

@@ -42,6 +42,8 @@ instead of swapping a synonym in. For a false positive put `slop-ok` on that lin
 
 ## Verification
 
+`verification.md` next to this file says how checks are built and what may not be done to get a pass.
+
 On a running WordPress in Playground (`verify/README.md`), with the files that ship. Close a checklist item only with
 evidence: the URL, what was visible, which check was clean. Say which items were not repeated. An empty result page
 from a validator or a check is not a pass.
