@@ -16,10 +16,22 @@ function detShell(){return`<div class="r" style="flex:1">
   <div class="r" style="flex:0 0 250px"><section class="pn tix wide" style="flex:1.3">${sc}<div class="in"><div style="display:flex;justify-content:space-between">${lg('Karar fişleri · bu ürün')}<span class="lg s" id="d-tixn"></span></div><div class="well" id="d-tix"></div></div></section>${dpn({t:'Kit ve harcama',h:lg('bin/factory check','s'),id:'d-kit'})}</div></div></div>`;}
 
 /* bir mesaj: baslik, sonra gorsel bloklar; metin en fazla bir iki cumle */
-function detMsg(m){if(m.kind==='SEN')return`<div class="ms me"><span class="dim">${hhmm(m.at)} · SEN</span><p class="wht">${esc(m.title)}</p></div>`;
- const secs=m.sections||[],wide=s=>s.pre||(s.charts||[]).length>1||(s.charts||[]).some(c=>c.type==='code'||c.type==='steps');
- return`<div class="ms ${m.kind==='HATA'?'hot':''}" data-m="${m.id}"><span class="dim">${hhmm(m.at)} · ${esc(m.who).toLocaleUpperCase('tr')} · <b class="k ${m.kind==='HATA'?'hot':''}">${KIND[m.kind]||'BİLGİ'}</b></span><h3>${esc(m.title)}</h3>${m.lead?`<p>${esc(m.lead)}</p>`:''}
-  ${(m.charts||[]).length?`<div class="gx">${charts(m.charts,m)}</div>`:''}${secs.length?`<div class="secs">${secs.map(s=>`<div class="sec ${wide(s)?'wide':''}"><h5>${esc(s.heading)}</h5>${charts(s.charts,m)}${txt(s.text)}${s.pre?`<pre>${esc(s.pre)}</pre>`:''}</div>`).join('')}</div>`:''}${ask(m)}</div>`;}
+const SEC_OPEN={},MS_OPEN=new Set();
+/* masanin tura vurdugu damga: kademe, satir, denetci. Baslikta kucuk rozetler olarak durur. */
+function stampChips(m){const s=m.stamp;if(!s||s.tier==='yok')return'';const v=s.review&&s.review.verdict;
+ return`<span class="chips"><i>${esc(s.tier)}</i><i class="${s.big?'bad':''}">${+s.lines||0} satır</i>${v?`<i class="${v==='ok'?'good':'bad'}">denetçi ${v==='ok'?'✓':v==='itiraz'?'itiraz':'okuyamadı'}</i>`:''}${(s.ratchet||[]).length?`<i class="bad">${s.ratchet.length} ihlal</i>`:''}</span>`;}
+/* bir mesaj = bir ozet kart: baslik, tek cumle, grafikler. Ayrinti sekmelerde durur, istenince acilir.
+   Eski mesajlar tek satira iner; tiklaninca acilir. */
+function detMsg(m,last){if(m.kind==='SEN')return`<div class="ms me"><span class="dim">${hhmm(m.at)} · SEN</span><p class="wht">${esc(m.title)}</p></div>`;
+ const secs=m.sections||[],kind=m.kind==='HATA'?'bad':m.kind==='ONAY'?'ask':'info',open=last||MS_OPEN.has(m.id)||D.some(d=>d.id===m.decision);
+ const head=`<div class="mh" data-ms="${m.id}"><b class="kd">${KIND[m.kind]||'BİLGİ'}</b><span class="dim">${hhmm(m.at)} · ${esc(m.who).toLocaleUpperCase('tr')}</span><span class="sp"></span>${stampChips(m)}${m.stamp&&m.stamp.diff?`<button class="dfb" data-dif="${m.id}" title="Bu turun kod değişiklikleri">⇄ Diff</button>`:''}${last?'':`<u class="tg">${open?'−':'+'}</u>`}</div><h3 data-ms="${m.id}">${esc(m.title)}</h3>`;
+ const cs=m.charts||[],facts=cs.filter(c=>c.type==='facts'||c.type==='meter'),rest=cs.filter(c=>!facts.includes(c));
+ if(!open)return`<div class="ms card ${kind} shut" data-m="${m.id}">${head}${facts.length?`<div class="gx">${charts(facts.slice(0,1),m)}</div>`:''}</div>`;
+ const cur=SEC_OPEN[m.id],sec=secs[cur],note=x=>x.heading==='DENETİM'?((m.stamp&&m.stamp.review&&m.stamp.review.findings)||[]).length:0;
+ return`<div class="ms card ${kind}" data-m="${m.id}">${head}${m.lead?`<p class="ld">${esc(m.lead)}</p>`:''}
+  ${cs.length?`<div class="gx">${charts([...facts,...rest],m)}</div>`:''}
+  ${secs.length?`<div class="tabs">${secs.map((x,k)=>`<button class="tb ${k===cur?'on':''}" data-sec="${m.id}:${k}">${esc(x.heading)}${note(x)?`<em>${note(x)}</em>`:''}</button>`).join('')}</div>`:''}
+  ${sec?`<div class="sec">${charts(sec.charts,m)}${txt(sec.text)}${sec.pre?`<pre>${esc(sec.pre)}</pre>`:''}</div>`:''}${ask(m)}</div>`;}
 
 function detRender(){if(!DS)return;const p=bySlug(DS);if(!p)return closeDetail();
  const d=DD||{checklist:[],files:[],log:[],evidence:[],open:[],next:[]},mine=D.filter(x=>x.slug===DS),on=p.agent.state==='run';
@@ -36,9 +48,10 @@ function detRender(){if(!DS)return;const p=bySlug(DS);if(!p)return closeDetail()
  dput('d-rel',(p.rel?kv([['WordPress.org',`${p.rel.listed} ${p.rel.ver==='ok'?'=':'≠'} yerel ${p.v}`,p.rel.ver==='ok'?'':'wr'],['Tested up to',p.rel.wp,p.rel.wpst==='ok'?'':'wr'],['Kurulum',String(p.rel.inst)],['Destek',`${p.rel.sup} yanıtsız`,p.rel.sup?'wr':'']]):`<span class="tx dm">WordPress.org'da kayıt yok ya da henüz okunamadı.</span>`)+`<span class="sp"></span><div class="ks">${dkey('<span lang="en">Zip</span>','','data-d="zip"')+dkey('SVN hazırla','','data-d="svn"')}</div>`);
  dput('d-tix',mine.map(x=>`<div class="tk" tabindex="0" data-dm="${ST.messages.find(m=>m.decision===x.id)?.id||''}"><span>${esc(x.title)}</span><small><span>${ago(x.at)}</span>${x.irr?'<em>GERİ ALINAMAZ</em>':''}</small></div>`).join('')||'<div class="empty" style="padding:14px 6px;color:#8a8478">Bekleyen karar yok.</div>');
  $('#d-tixn').textContent=mine.length?`${mine.length} bekliyor · tıkla: mesajına gider`:'';
- dput('d-kit',(p.kit.length?`<div class="ls">${p.kit.slice(0,3).map(k=>`<div class="li" style="grid-template-columns:12px 1fr"><i class="lp warn"></i><span title="${esc(k)}">${esc(k)}</span></div>`).join('')}</div>`:`<span class="lmp"><i class="lp ok"></i><span class="tx">kit ok</span></span>`)+(DD&&DD.verify_run===false?`<span class="lmp"><i class="lp warn"></i><span class="tx">verify/run yok: tek doğrulama komutu</span></span>`:'')+kv([['Harcama',`$${tr(p.cost)} · ${tr(p.tok)} M token`],['Son kanıt',p.ev?`${p.evAge} · exit ${p.ev.exit}`:'yok',p.evst==='fail'?'wr':'']])+`<span class="sp"></span><div class="ks">${dkey('<span lang="en">Check</span>','','data-d="check"')+dkey('<span lang="en">Sync</span>','','data-d="sync"')}</div>`);
+ dput('d-kit',(p.kit.length?`<div class="ls">${p.kit.slice(0,3).map(k=>`<div class="li" style="grid-template-columns:12px 1fr"><i class="lp warn"></i><span title="${esc(k)}">${esc(k)}</span></div>`).join('')}</div>`:`<span class="lmp"><i class="lp ok"></i><span class="tx">kit ok</span></span>`)+(DD&&DD.verify_run===false?`<span class="lmp"><i class="lp warn"></i><span class="tx">verify/run yok: tek doğrulama komutu</span></span>`:'')+kv([['Harcama',`$${tr(p.cost)} · ${tr(p.tok)} M token`],['Son kanıt',p.ev?`${p.evAge} · exit ${p.ev.exit}`:'yok',p.evst==='fail'?'wr':''],['Format',DD&&DD.format?`${DD.format.at.slice(0,10)} · ${DD.format.gaps} açıkla başladı`:'hiç denetlenmedi',DD&&DD.format?'':'wr']])+`<span class="sp"></span><div class="ks">${dkey('<span lang="en">Check</span>','','data-d="check"')+dkey('<span lang="en">Sync</span>','','data-d="sync"')+dkey('Format','','data-d="format"')}</div>`);
  const ms=ST.messages.filter(m=>m.slug===DS).slice().reverse();let day='';
- const html=`<div class="thr">${ms.length?'':'<p class="dim">Henüz mesaj yok. Aşağıya bir görev yaz ya da boş bırakıp Gönder\'e bas: ajan sıradaki açık adımı yapar.</p>'}${ms.map(m=>{const dd=(m.at||'').slice(0,10),sep=dd!==day?`<div class="day">${dd.split('-').reverse().join('.')}</div>`:'';day=dd;return sep+detMsg(m);}).join('')}${on?`<div class="ms"><span class="wht cur">ajan çalışıyor · ${esc(p.agent.doing||'başlıyor')}</span></div>`:''}</div>`;
+ const lastAgent=[...ms].reverse().find(m=>m.kind!=='SEN');
+ const html=`<div class="thr">${ms.length?'':'<p class="dim">Henüz mesaj yok. Aşağıya bir görev yaz ya da boş bırakıp Gönder\'e bas: ajan sıradaki açık adımı yapar.</p>'}${ms.map(m=>{const dd=(m.at||'').slice(0,10),sep=dd!==day?`<div class="day">${dd.split('-').reverse().join('.')}</div>`:'';day=dd;return sep+detMsg(m,m===lastAgent);}).join('')}${on?`<div class="ms"><span class="wht cur">ajan çalışıyor · ${esc(p.agent.doing||'başlıyor')}</span></div>`:''}</div>`;
  const box=$('#d-thw'),near=box.scrollHeight-box.scrollTop-box.clientHeight<120;
  if(dput('d-thw',html)&&(near||!DSIG.seen)){box.scrollTop=box.scrollHeight;DSIG.seen=1;}
  $('#d-live').textContent=on?`çalışıyor · ${p.min} dk`:p.busy?`${p.busy} sürüyor`:`ajan: ${agentTxt(p)}`;}
@@ -57,8 +70,54 @@ function delOpen(on){const el=$('#del');el.classList.toggle('on',on);if(!on){el.
  $('#del-in').addEventListener('input',e=>$('[data-del="yes"]').disabled=e.target.value.trim()!==p.slug);$('#del-in').focus();}
 async function delRun(){const slug=DS,j=await post('/api/remove',{slug,typed:$('#del-in').value.trim()});if(j.error){$('#del-msg').innerHTML=`<span class="s-fail">${esc(j.error)}</span>`;return;}
  delOpen(false);closeDetail();SEL=null;NOW=null;await poll();NOW=MSG[0];render(true);say(j.trash?`${slug} silindi; klasör: ${j.trash}`:`${slug} fabrikadan çıkarıldı; klasöre dokunulmadı`);}
-function detClick(t){const dl=t.closest('[data-del]');if(dl){dl.dataset.del==='yes'?delRun():delOpen(false);return true;}if(t.id==='del'){delOpen(false);return true;}
+/* ---- tur farki: bir mesajin anlattigi degisiklikler, dosya dosya, renkli ---- */
+let DF=null,DFI=0,DFV='uni';
+const KW={php:'abstract and array as break case catch class clone const continue declare default do echo else elseif empty endif endforeach extends final finally fn for foreach function global if implements include include_once instanceof interface isset list namespace new or private protected public require require_once return static switch throw trait try unset use var while yield true false null self parent',
+ js:'async await break case catch class const continue default delete do else export extends finally for from function if import in instanceof let new of return static super switch this throw try typeof var void while yield true false null undefined',
+ py:'and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield True False None self',
+ sh:'if then else elif fi for in do done while until case esac function return exit local export set unset echo cd test read shift',
+ css:'important media supports keyframes from to and not only',json:'true false null',kt:'val var fun class object interface when if else for while return import package private public protected override suspend data sealed companion null true false is in as try catch finally throw this super'};
+const LANG=p=>{const e=(p.split('.').pop()||'').toLowerCase();return{php:'php',js:'js',mjs:'js',ts:'js',tsx:'js',jsx:'js',py:'py',sh:'sh',bash:'sh',css:'css',scss:'css',json:'json',kt:'kt',kts:'kt',java:'kt',md:'md',txt:'md',html:'html',htm:'html',yml:'sh',yaml:'sh'}[e]||(/(^|\/)(run|[a-z-]+\.sh)$/.test(p)?'sh':'');};
+/* satir satir renklendirme: yorum, metin, sayi, anahtar sozcuk, degisken, cagri */
+function hl(line,lang){if(!lang||lang==='md')return lang==='md'&&/^#{1,6} /.test(line)?`<span class="t-k">${esc(line)}</span>`:esc(line);
+ const cm=lang==='py'||lang==='sh'?'#.*$':lang==='css'||lang==='json'?'\\/\\*.*?\\*\\/':lang==='html'?'<!--.*?-->':lang==='php'?'\\/\\/.*$|#.*$|\\/\\*.*?(?:\\*\\/|$)|^\\s*\\*.*$':'\\/\\/.*$|\\/\\*.*?(?:\\*\\/|$)|^\\s*\\*.*$';
+ const re=new RegExp(`(${cm})|("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\`(?:[^\`\\\\]|\\\\.)*\`)|(\\$[A-Za-z_][\\w]*)|(\\b\\d[\\d_.]*(?:px|em|rem|ms|s|%)?\\b)|([A-Za-z_][\\w-]*)(?=\\s*\\()|([A-Za-z_][\\w]*)|(<\\/?[A-Za-z][\\w-]*|\\/?>)`,'g');
+ const kw=new Set((KW[lang]||'').split(' '));let out='',at=0,m;
+ while((m=re.exec(line))){out+=esc(line.slice(at,m.index));at=m.index+m[0].length;const t=m[0];
+  out+=m[1]?`<span class="t-c">${esc(t)}</span>`:m[2]?`<span class="t-s">${esc(t)}</span>`:m[3]?`<span class="t-v">${esc(t)}</span>`:m[4]?`<span class="t-n">${esc(t)}</span>`:m[5]?(kw.has(t)?`<span class="t-k">${esc(t)}</span>`:`<span class="t-f">${esc(t)}</span>`):m[6]?(kw.has(t)?`<span class="t-k">${esc(t)}</span>`:esc(t)):`<span class="t-k">${esc(t)}</span>`;if(!t)re.lastIndex++;}
+ return out+esc(line.slice(at));}
+/* git diff metni -> dosyalar, parcalar, satirlar (eski ve yeni satir numarasiyla) */
+function parseDiff(text){const files=[];let f=null,h=null,a=0,b=0;
+ for(const l of String(text||'').split('\n')){
+  if(l.startsWith('diff --git ')){const m=l.match(/^diff --git a\/(.*) b\/(.*)$/);f={path:m?m[2]:l.slice(11),from:m?m[1]:'',add:0,del:0,hunks:[],kind:'M',bin:false};files.push(f);h=null;continue;}
+  if(!f)continue;
+  if(l.startsWith('new file'))f.kind='A';else if(l.startsWith('deleted file'))f.kind='D';else if(l.startsWith('rename to '))f.kind='R';else if(l.startsWith('Binary files'))f.bin=true;
+  if(l.startsWith('@@')){const m=l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/);a=m?+m[1]:0;b=m?+m[2]:0;h={head:l,ctx:m?m[3].trim():'',rows:[]};f.hunks.push(h);continue;}
+  if(!h||l.startsWith('\\'))continue;
+  if(l[0]==='+'){h.rows.push({t:'add',b:b++,s:l.slice(1)});f.add++;}else if(l[0]==='-'){h.rows.push({t:'del',a:a++,s:l.slice(1)});f.del++;}else if(l[0]===' ')h.rows.push({t:'ctx',a:a++,b:b++,s:l.slice(1)});}
+ return files;}
+function difBody(f){if(!f)return'<p class="dfe">Bu turda değişen dosya yok.</p>';if(f.bin)return'<p class="dfe">İkili dosya: içerik gösterilmiyor.</p>';const lang=LANG(f.path);
+ const row=(r)=>`<tr class="${r.t}"><td class="n">${r.a??''}</td><td class="n">${r.b??''}</td><td class="s">${r.t==='add'?'+':r.t==='del'?'-':' '}</td><td class="c">${hl(r.s,lang)||' '}</td></tr>`;
+ const split=h=>{const out=[];let i=0;const R=h.rows;while(i<R.length){if(R[i].t==='ctx'){out.push([R[i],R[i]]);i++;continue;}const d=[],a=[];while(i<R.length&&R[i].t==='del')d.push(R[i++]);while(i<R.length&&R[i].t==='add')a.push(R[i++]);for(let k=0;k<Math.max(d.length,a.length);k++)out.push([d[k],a[k]]);}
+  return out.map(([l,r])=>`<tr><td class="n ${l&&l.t==='del'?'del':''}">${l?l.a??'':''}</td><td class="c ${l?(l.t==='del'?'del':''):'nil'}">${l?hl(l.s,lang)||' ':''}</td><td class="n ${r&&r.t==='add'?'add':''}">${r?r.b??'':''}</td><td class="c ${r?(r.t==='add'?'add':''):'nil'}">${r?hl(r.s,lang)||' ':''}</td></tr>`).join('');};
+ return f.hunks.map(h=>`<div class="hk"><div class="hh">${esc(h.head.replace(/^(@@[^@]*@@).*$/,'$1'))}<span>${esc(h.ctx)}</span></div><table class="${DFV}">${DFV==='uni'?h.rows.map(row).join(''):split(h)}</table></div>`).join('')||'<p class="dfe">Yalnızca dosya kipi ya da adı değişti.</p>';}
+function difDraw(){const el=$('#dif');if(!DF)return;const fs=DF.files,f=fs[DFI],add=fs.reduce((n,x)=>n+x.add,0),del=fs.reduce((n,x)=>n+x.del,0),mx=Math.max(1,...fs.map(x=>x.add+x.del));
+ el.innerHTML=`<section class="dfw"><header><div><b>${esc(DF.title)}</b><span>${esc(DF.who)} · ${esc((DF.at||'').replace('T',' ').slice(0,16))} · ${fs.length} dosya · <i class="ad">+${add}</i> <i class="dl">-${del}</i></span></div>
+   <span class="seg2"><button class="${DFV==='uni'?'on':''}" data-dfv="uni">Tek sütun</button><button class="${DFV==='spl'?'on':''}" data-dfv="spl">Yan yana</button></span><button class="x" data-dfx="1" aria-label="Kapat">Esc ✕</button></header>
+  <div class="dfm"><nav>${fs.map((x,i)=>`<button class="${i===DFI?'on':''}" data-dfi="${i}"><b class="k${x.kind}">${x.kind}</b><span title="${esc(x.path)}"><u>${esc(x.path.includes('/')?x.path.slice(0,x.path.lastIndexOf('/')+1):'')}</u>${esc(x.path.split('/').pop())}</span><em><i class="ad" style="flex:${x.add}"></i><i class="dl" style="flex:${x.del}"></i><i style="flex:${mx-x.add-x.del}"></i></em><small><i class="ad">+${x.add}</i> <i class="dl">-${x.del}</i></small></button>`).join('')}</nav>
+   <article><div class="fh"><b>${f?esc(f.path):''}</b>${f&&f.kind==='R'?`<span>← ${esc(f.from)}</span>`:''}<span class="sp"></span><span>${f?LANG(f.path)||'düz metin':''} · ↑↓ dosya değiştirir</span></div><div class="fb">${difBody(f)}</div></article></div></section>`;}
+async function difOpen(id){const el=$('#dif');if(id==null){el.classList.remove('on');el.innerHTML='';DF=null;return;}
+ let j;try{j=await(await fetch('/api/diff?id='+encodeURIComponent(id))).json();}catch(e){j={error:'masa yanıt vermedi'};}
+ if(j.error){say(j.error);return;}DF={...j,files:parseDiff(j.diff)};DFI=0;el.classList.add('on');difDraw();}
+addEventListener('keydown',e=>{if(!DF)return;if(e.key==='ArrowDown'||e.key==='j'){DFI=Math.min(DF.files.length-1,DFI+1);difDraw();e.preventDefault();}if(e.key==='ArrowUp'||e.key==='k'){DFI=Math.max(0,DFI-1);difDraw();e.preventDefault();}});
+function detClick(t){const db=t.closest('[data-dif]');if(db){difOpen(db.dataset.dif);return true;}
+ if($('#dif').classList.contains('on')){const fi=t.closest('[data-dfi]'),fv=t.closest('[data-dfv]');if(fi){DFI=+fi.dataset.dfi;difDraw();}else if(fv){DFV=fv.dataset.dfv;difDraw();}else if(t.closest('[data-dfx]')||t.id==='dif')difOpen(null);return true;}
+const dl=t.closest('[data-del]');if(dl){dl.dataset.del==='yes'?delRun():delOpen(false);return true;}if(t.id==='del'){delOpen(false);return true;}
 const ln=t.closest('[data-link]'),tk=t.closest('#det .tk'),b=t.closest('[data-d]');
+ const sc2=t.closest('#d-thw [data-sec]'),mh=t.closest('#d-thw [data-ms]'),st=t.closest('#d-thw .g-steps i');
+ if(sc2){const [id,k]=sc2.dataset.sec.split(':');SEC_OPEN[id]=SEC_OPEN[id]===+k?-1:+k;detRender();return true;}
+ if(mh&&!t.closest('button')){const id=+mh.dataset.ms;MS_OPEN.has(id)?MS_OPEN.delete(id):MS_OPEN.add(id);detRender();return true;}
+ if(st){st.classList.toggle('open');return true;}
  if(ln){window.open(ln.dataset.link,'_blank','noopener');return true;}
  if(tk){const m=tk.dataset.dm&&$(`#d-thw [data-m="${tk.dataset.dm}"]`);if(m)$('#d-thw').scrollTop=m.offsetTop-20;return true;}
  if(!b||!DS)return false;const a=b.dataset.d,inp=$('#d-in'),text=inp.value.trim(),cur=DD&&DD.checklist[Math.min(DCK,DD.checklist.length-1)],row=cur&&cur.rows.find(r=>r.n===b.dataset.n);
@@ -75,5 +134,6 @@ const ln=t.closest('[data-link]'),tk=t.closest('#det .tk'),b=t.closest('[data-d]
  else if(a==='diff'){NOW={id:'diff',k:'BİLGİ',slug:DS,who:bySlug(DS).name,at:ST.now,t:'git diff HEAD',lead:'',sections:[{heading:'FARK · izlenen dosyalar',pre:(DD&&DD.diff)||'İzlenen dosyalarda fark yok.'}]};openFull(true);}
  else if(a==='commit')post('/api/agent',{slug:DS,on:true,resume:true,task:AGENT_COMMIT}).then(j=>{if(!j.error){say('ajan commit önerisi hazırlıyor; komut fiş olarak gelecek');DSIG.seen=0;}});
  else if(a==='push')post('/api/ticket',{slug:DS,kind:'push'}).then(j=>{if(!j.error){say('push fişi düştü; onaylamadan çalışmaz');DSIG.seen=0;}});
+ else if(a==='format')post('/api/format',{slug:DS}).then(j=>{if(!j.error){say('Format denetimi başladı: ajan ürünü fabrikanın güncel formatıyla karşılaştırıyor');DSIG.seen=0;}});
  else if(['zip','svn','check','sync'].includes(a))run(a);
  return true;}

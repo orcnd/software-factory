@@ -22,6 +22,7 @@ import datetime
 import importlib.machinery
 import importlib.util
 import io
+import hashlib
 import json
 import mimetypes
 import os
@@ -31,6 +32,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import urllib.parse
 import urllib.request
@@ -64,6 +66,7 @@ DEFAULTS = {
     "max_agents": 3,           # more than the owner can review is not run at once
     "stall": 3,                # the same command with the same result this many times in a row stops the turn
     "pulse_hours": 24,
+    "format_days": 7,          # how often an agent compares each product with the factory's current format; 0 turns it off
     "model": None,
     "allow": [
         "Read", "Edit", "Write", "Glob", "Grep",
@@ -74,7 +77,7 @@ DEFAULTS = {
 }
 TONE = {"type": "string", "enum": ["", "hot", "wht", "dim"]}
 CHART = {"type": "object", "required": ["type"], "properties": {
-    "type": {"type": "string", "enum": ["steps", "files", "checks", "facts", "code", "bars", "stack", "spark", "diff", "tries", "pipe"]},
+    "type": {"type": "string", "enum": ["steps", "files", "checks", "facts", "meter", "flow", "code", "bars", "stack", "spark", "diff", "tries", "pipe"]},
     "title": {"type": "string"}, "text": {"type": "string"},
     "rows": {"type": "array", "items": {"type": "object", "properties": {"label": {"type": "string"}, "value": {"type": "number"}, "text": {"type": "string"}, "tone": TONE}}},
     "parts": {"type": "array", "items": {"type": "object", "properties": {"n": {"type": "number"}, "label": {"type": "string"}, "tone": TONE}}},
@@ -84,7 +87,7 @@ CHART = {"type": "object", "required": ["type"], "properties": {
     "items": {"type": "array", "items": {"type": "object", "properties": {
         "at": {"type": "string"}, "text": {"type": "string"}, "tone": TONE, "label": {"type": "string"}, "detail": {"type": "string"},
         "state": {"type": "string", "enum": ["ok", "fail", "skip", "wait"]}, "path": {"type": "string"}, "added": {"type": "number"}, "removed": {"type": "number"},
-        "done": {"type": "boolean"}, "evidence": {"type": "string"}}}},
+        "done": {"type": "boolean"}, "evidence": {"type": "string"}, "value": {"type": "number"}}}},
 }}
 SCHEMA = {"type": "object", "required": ["kind", "title", "lead"], "properties": {
     "kind": {"type": "string", "enum": ["BILGI", "HATA", "ONAY"]},
@@ -93,7 +96,8 @@ SCHEMA = {"type": "object", "required": ["kind", "title", "lead"], "properties":
     "sections": {"type": "array", "items": {"type": "object", "required": ["heading", "text"], "properties": {"heading": {"type": "string"}, "text": {"type": "string"}, "charts": {"type": "array", "items": CHART}}}},
     "goal": {"type": "string"},
     "proposal": {"type": ["object", "null"], "required": ["text"], "properties": {"text": {"type": "string"}, "where": {"type": "string", "enum": ["kit", "skill"]}}},
-    "decision": {"type": ["object", "null"], "required": ["title", "command", "irreversible"], "properties": {"title": {"type": "string"}, "command": {"type": "string"}, "irreversible": {"type": "boolean"}}},
+    "decision": {"type": ["object", "null"], "required": ["title", "command", "irreversible"], "properties": {"title": {"type": "string"}, "command": {"type": "string"}, "irreversible": {"type": "boolean"},
+        "options": {"type": "array", "items": {"type": "object", "required": ["label", "text"], "properties": {"label": {"type": "string"}, "text": {"type": "string"}, "recommended": {"type": "boolean"}}}}}},
 }}
 PROTOCOL = """You are the agent of one product in a software factory, started from the owner's desk. Nobody watches you
 work; the owner reads only your final structured reply on a small screen. First read CLAUDE.md and the files in
@@ -105,7 +109,11 @@ Hard limits: never commit, push, tag, publish, install or download anything, del
 the product send data off the site. When the next step needs one of those, or a decision that is the owner's, stop and
 end your turn with kind ONAY and a `decision`: a short title, the exact shell command the desk should run from this
 folder once the owner approves (empty string when it is a question and not a command), and whether it can be undone.
-One decision per turn. A commit command carries no Co-Authored-By or other attribution line. If the same step fails
+When the decision is a choice between ways to go, keep the title to the question alone and list the ways in `options`
+(a short label such as A, B, C, one line of what each means, `recommended` on the one you would take): the owner
+answers with one key, so the options must be the real alternatives, not yes and no. One decision per turn. When a tool call is refused for permission (a write under .claude/, a shell command that needs
+approval), do not retry it and do not park the text somewhere else: the desk collects the refused calls of your turn,
+asks the owner and makes the granted ones exactly as you wrote them. Finish what does not depend on them. A commit command carries no Co-Authored-By or other attribution line. If the same step fails
 twice, stop with kind HATA and say what you saw. Otherwise work until the task is done and end with kind BILGI.
 
 Before you change anything, decide what done means for this task as one check you can run, and put that sentence in
@@ -116,21 +124,26 @@ diff after you; it objects to any claim the diff does not support. When this tur
 saved time (something that surprised you, not something the code already shows), put it in `proposal` with where it
 belongs: kit (every product) or skill (this product). At most one, and only when it is real.
 
-Your reply is read in a conversation on the owner's desk, written in Turkish, with a hyphen and never a dash. Show
-what you did, do not narrate it: pictures first, words second. Anything a block below can carry must not be prose.
-- `title`: one sentence, the outcome first. `lead`: one sentence, or empty.
-- `charts`: the story of this turn, in this order, each one only when it applies:
-  steps (items: text, state ok|fail|skip|wait, detail) - REQUIRED in every reply: each thing you did, in the order
-    you did it, at most 8, `detail` = the command, file or evidence id that proves it;
-  files (items: path, added, removed) - every file you changed, numbers from `git diff --numstat`;
-  checks (items: text, done, evidence) - every checklist row you closed, opened or left open on purpose;
-  facts (items: label, text, tone) - the 2 to 4 numbers or values that matter, text at most 12 characters.
-- `sections`: at most four, heading in capitals. Each section has at least one chart and at most two short
-  sentences of text. Use them for the proof, why you stopped, the options and the risk. More blocks:
+Your reply is read in a conversation on the owner's desk, written in Turkish, with a hyphen and never a dash. The
+owner reads the card in ten seconds: the title, one sentence and the pictures. Show what you did, do not narrate it.
+Anything a block below can carry must not be prose, and nothing is said twice.
+- `title`: the outcome first, at most 70 characters. `lead`: one sentence of at most 120 characters, or empty.
+- `charts`: the summary, shown on the card. At most four, in this order, each one only when it applies:
+  facts (items: label, text, tone) - the 2 to 4 numbers or values that matter, text at most 12 characters;
+  meter (items: label, value 0..1, text, tone) - progress as rings: rows closed, tests passed, share done;
+  steps (items: text, state ok|fail|skip|wait, detail) - REQUIRED in every reply: what you did, in order, at most
+    6, each text at most 8 words, `detail` = the command, file or evidence id that proves it;
+  flow (items: text, state, detail) - a path from left to right, at most 6 stops: how data moves, where a request
+    goes, before and after, what blocks what;
+  files (items: path, added, removed) - every file you changed, numbers from `git diff --numstat`.
+- `sections`: the detail, closed until the owner opens one. At most three, heading one or two words in capitals,
+  each with at least one chart and at most one sentence of text of at most 140 characters. Use them for the proof,
+  why you stopped and the risk. More blocks:
+  checks (items: text, done, evidence) - checklist rows you closed, opened or left open on purpose;
   code (title, text) - at most 12 lines of real output or a diff, when it is the proof;
   diff (a and b: label, text) - before and after; tries (items: at, text, tone) - attempts over time;
-  bars (rows: label, value 0..1, text, tone); stack (parts: n, label, tone); spark (values, left, right);
-  pipe (the product's design-code-test-ci-cd row, no data).
+  bars (rows: label, value 0..1, text, tone) - a comparison; stack (parts: n, label, tone) - shares of a whole;
+  spark (values, left, right) - one number over time; pipe (the product's design-code-test-ci-cd row, no data).
 Tones: hot for a problem, wht for emphasis, dim for background. Every number in a block is one you measured."""
 VERDICT = {"type": "object", "required": ["verdict", "findings"], "properties": {
     "verdict": {"type": "string", "enum": ["ok", "itiraz"]},
@@ -154,7 +167,14 @@ DOCS = re.compile(r"(^\.claude/|\.(md|txt|po|pot)$)", re.I)
 TESTS = re.compile(r"(^|/)(tests?|spec|verify)/|[._-](test|spec)\.|test[._-]", re.I)
 SKIPS = re.compile(r"\.skip\(|\bxit\(|\bxdescribe\(|markTestSkipped|markTestIncomplete|@skip|@unittest\.skip|pytest\.mark\.skip")
 DEFAULT_TASK = "Continue this product from where it stands: read status.md (Open and Next) and the checklist, do the next open step and prove it the way SKILL.md says. Update checklist.md and status.md."
-ADOPT_TASK = "This product already existed and was just adopted by the factory. Do not change its code. Read it, then fill SKILL.md, design.md and status.md from what is really there (layout, decisions you can see, how it is built and verified), and list in status.md what the factory still lacks for it (build-zip.sh, verify/, checklist rows)."
+FORMAT_TASK = ("Bring this product to the factory's current format. The format is the set of files in {kit} (read them now: they may have "
+               "changed since this product was last checked) plus what `{factory} check {slug}` asks for. Compare the product with it: "
+               ".claude/skills/{slug}/SKILL.md, design.md and status.md filled from what is really in the product (no TODO, no guesses), "
+               "checklist.md in the factory's table shape, the .gitignore lines, one verification command (verify/run), and for a product "
+               "that ships a zip bin/build-zip.sh with an allow list. Fix what is missing or out of date in those files. Do not change the "
+               "product's code or behaviour, do not edit the shared rule copies (the factory syncs them), do not commit. What touches code "
+               "or needs the owner goes into status.md under Open, and into a decision without a command when only they can decide. "
+               "Report with a checks chart: one row per format requirement, done or not, and name what you changed.{gaps}")
 NEW_TASK = "This product was just created. Fill SKILL.md, design.md and status.md (layout, decisions with reasons, design rules), then write bin/build-zip.sh (an allow list copied to dist/<slug>/) and verify/. Ask the owner, as a decision without a command, about anything only they can decide."
 
 
@@ -209,9 +229,75 @@ def add_message(s, slug, kind, who, title, lead="", charts=None, sections=None, 
     return message
 
 
-def add_decision(s, slug, title, command, irreversible, source):
+def grants_of(slug, denials):
+    """The tool calls an agent was refused, as things the owner can grant: writes inside the product folder and shell
+    commands. The same call asked twice is one grant; a write outside the folder or into .git is not offered."""
+    where, out, seen = F.folder(slug).resolve(), [], set()
+    for d in denials or []:
+        tool, given = d.get("tool_name"), d.get("tool_input") or {}
+        key = json.dumps([tool, given], sort_keys=True)
+        if key in seen:
+            continue
+        seen.add(key)
+        if tool in ("Write", "Edit") and given.get("file_path"):
+            path = Path(given["file_path"])
+            try:
+                rel = (path if path.is_absolute() else where / path).resolve().relative_to(where)
+            except ValueError:
+                continue
+            if rel.parts[:1] == (".git",):
+                continue
+            out.append({"tool": tool, "path": str(rel), "content": given.get("content") or ""} if tool == "Write" else
+                       {"tool": tool, "path": str(rel), "old": given.get("old_string") or "", "new": given.get("new_string") or "", "all": bool(given.get("replace_all"))})
+        elif tool == "Bash" and given.get("command"):
+            out.append({"tool": "Bash", "command": given["command"]})
+    return out[:20]
+
+
+def apply_grant(slug, grant):
+    """Do one granted call the way the agent wrote it. Returns (done, note)."""
+    where = F.folder(slug).resolve()
+    if grant["tool"] == "Bash":
+        _, error = quiet(F.run_exec, slug, [grant["command"]])
+        return not error, error or "exit 0"
+    path = (where / grant["path"]).resolve()
+    try:
+        path.relative_to(where)
+    except ValueError:
+        return False, "ürün klasörünün dışında"
+    if grant["tool"] == "Write":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(grant["content"], encoding="utf-8")
+        return True, f"{len(grant['content'].splitlines())} satır yazıldı"
+    if not path.is_file():
+        return False, "dosya yok"
+    text = path.read_text(encoding="utf-8")
+    count = text.count(grant["old"]) if grant["old"] else 0
+    if count == 0 or (count > 1 and not grant["all"]):
+        return False, "eski metin dosyada yok" if count == 0 else f"eski metin {count} yerde geçiyor"
+    path.write_text(text.replace(grant["old"], grant["new"]) if grant["all"] else text.replace(grant["old"], grant["new"], 1), encoding="utf-8")
+    return True, "düzenlendi"
+
+
+def offered(decision):
+    """(question, options) of a ticket. Choices the agent listed win; a question that only spells them out in its
+    title, "A (...), B (...) or C (...)", is read the same way, so the keys match what was asked."""
+    title = decision["title"]
+    if decision.get("options"):
+        return title, decision["options"]
+    found = list(re.finditer(r"\b([A-F])\s*\(([^()]*)\)", title)) if not decision.get("command") else []
+    if len(found) < 2 or [m.group(1) for m in found] != list("ABCDEF"[:len(found)]):
+        return title, []
+    pick = re.search(r"(?:öneri\w*|recommend\w*)[:\s]+([A-F])\b", title, re.I)
+    return title[:found[0].start()].rstrip(" :-,") + "?", [{"label": m.group(1), "text": m.group(2).strip(), "rec": bool(pick) and pick.group(1) == m.group(1)} for m in found]
+
+
+def add_decision(s, slug, title, command, irreversible, source, options=None):
     s["seq"] += 1
     decision = {"id": s["seq"], "slug": slug, "title": title, "command": command, "irr": bool(irreversible), "source": source, "at": now()}
+    listed = [{"label": str(o["label"]).strip()[:12], "text": str(o["text"]).strip(), "rec": bool(o.get("recommended"))} for o in options or [] if isinstance(o, dict) and o.get("label") and o.get("text")]
+    if len(listed) > 1:
+        decision["options"] = listed
     s["decisions"].insert(0, decision)
     return decision
 
@@ -322,7 +408,9 @@ def state():
     disk = shutil.disk_usage(F.ROOT)
     cfg = config()
     return {
-        "now": now(), "owner": owner(), "root": str(F.ROOT), "projects": projects, "decisions": s["decisions"], "messages": s["messages"],
+        "now": now(), "owner": owner(), "root": str(F.ROOT), "projects": projects, "decisions": [dict(d, question=offered(d)[0], options=offered(d)[1],
+                                                         grants=[{"tool": g["tool"], "path": g.get("path"), "command": g.get("command"), "lines": len((g.get("content") or g.get("new") or "").splitlines()),
+                                                                  "preview": (g.get("content") or g.get("new") or "")[:1200], "old": (g.get("old") or "")[:600]} for g in d.get("grants") or []]) for d in s["decisions"]], "messages": s["messages"],
         "counters": {"cost": round(cost, 2), "budget": cfg["budget_usd"], "pending": len(s["decisions"]),
                      "running": sum(1 for a in s["agents"].values() if a["state"] == "run"), "disk": round(disk.used / disk.total * 100),
                      "tokens": round(tokens / 1e6, 1)},
@@ -362,6 +450,7 @@ def project(slug):
     return {"slug": slug, "checklist": [{"title": k, "rows": v} for k, v in sections.items()], "files": files, "log": log,
             "branch": F.git(slug, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip(), "ahead": int(ahead.stdout.strip()) if ahead.returncode == 0 and ahead.stdout.strip().isdigit() else None,
             "diff": F.git(slug, "diff", "HEAD").stdout[:12000], "evidence": evidence[::-1][:8], "open": bullets(text, "Open"), "next": bullets(text, "Next"),
+            "format": load().get("format", {}).get(slug),
             "verify_run": any((where / "verify" / name).is_file() for name in ("run", "run.sh"))}
 
 
@@ -476,6 +565,7 @@ def remove_project(slug, typed):
         trash = F.remove(slug)
         s["agents"].pop(slug, None)
         s.get("pulse", {}).pop(slug, None)
+        s.get("format", {}).pop(slug, None)
         s["decisions"] = [d for d in s["decisions"] if d["slug"] != slug]
         s["messages"] = [m for m in s["messages"] if m["slug"] != slug]
     SNAP.pop(slug, None)
@@ -529,12 +619,39 @@ def new_project(body):
                               {"heading": "FABRİKAYA ÖZEL", "text": "- .factory/project.env: repo, CI/CD ve sunucu bilgisi, sabit sırada. Boş alanları sen doldurursun.\n- .factory/rules.md: bu ürün için yalnızca fabrikada geçerli kurallar.\n- İkisi de projenin .gitignore dosyasında; zip ve SVN'e girmez."}],
                     decision=decision["id"] if decision else None)
     touch()
-    if body.get("agent"):
-        start_agent(slug, NEW_TASK if mode == "new" else ADOPT_TASK)
+    if body.get("agent"):  # without an agent an adopted product stays due for the next format round
+        start_agent(slug, NEW_TASK) if mode == "new" else format_check(slug, "fabrikaya yeni eklendi")
     return {"ok": True, "slug": slug, "steps": lines}
 
 
 # ---- what a finished turn is checked for ----
+
+def tree(slug):
+    """The whole working tree as a git tree id, written through a throwaway index: the product's own index, HEAD and
+    files are not touched. Two of these give the exact diff of one turn, whatever was uncommitted before it."""
+    where = F.folder(slug)
+    home = F.git(slug, "rev-parse", "--absolute-git-dir").stdout.strip()
+    if not home:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        index = Path(tmp) / "index"
+        if (Path(home) / "index").exists():
+            shutil.copy(Path(home) / "index", index)
+        env = dict(os.environ, GIT_INDEX_FILE=str(index))
+        if subprocess.run(["git", "-C", str(where), "add", "-A"], env=env, capture_output=True).returncode:
+            return None
+        made = subprocess.run(["git", "-C", str(where), "write-tree"], env=env, capture_output=True, text=True)
+        return made.stdout.strip() if made.returncode == 0 else None
+
+
+def turn_diff(number):
+    """The saved diff of the turn behind one message."""
+    path = data_dir() / "diffs" / f"{int(number)}.diff" if str(number).isdigit() else None
+    message = next((m for m in load()["messages"] if str(m["id"]) == str(number)), None)
+    if not path or not path.exists() or not message:
+        return {"error": "Bu mesajın kayıtlı farkı yok."}
+    return {"id": message["id"], "slug": message["slug"], "title": message["title"], "at": message["at"], "who": message["who"], "diff": path.read_text(encoding="utf-8", errors="replace")}
+
 
 def snapshot(slug):
     """The working tree and the checklist as they are now, to tell later what one turn changed."""
@@ -552,7 +669,7 @@ def snapshot(slug):
                 counts[path] = (0, 0)
         files[path] = (mark, *counts.get(path, (0, 0)))
     listing = where / "checklist.md"
-    return {"files": files, "checklist": listing.read_text(encoding="utf-8") if listing.exists() else ""}
+    return {"files": files, "checklist": listing.read_text(encoding="utf-8") if listing.exists() else "", "tree": tree(slug)}
 
 
 def turn_changes(before, after):
@@ -635,7 +752,9 @@ def after_turn(slug, before, task, reply):
     cfg = config()
     lines = sum(changed.values())
     tier = "yok" if not changed else "düşük" if all(DOCS.search(p) for p in changed) else "kod"
-    stamp = {"tier": tier, "lines": lines, "big": lines > cfg["diff_limit"], "files": sorted(changed), "ratchet": ratchet(slug, before, after, changed) if before else [], "review": None, "cost": 0, "tokens": 0}
+    stamp = {"tier": tier, "lines": lines, "big": lines > cfg["diff_limit"], "files": sorted(changed), "ratchet": ratchet(slug, before, after, changed) if before else [], "review": None, "cost": 0, "tokens": 0, "diff": ""}
+    if before and before.get("tree") and after.get("tree") and before["tree"] != after["tree"]:
+        stamp["diff"] = F.git(slug, "diff", "--no-color", "-M", before["tree"], after["tree"]).stdout[:600000]
     if tier == "kod" and cfg["verify"] and reply.get("kind") != "HATA":
         with store() as s:
             s["agents"][slug]["doing"] = "denetçi ajan okuyor"
@@ -659,7 +778,7 @@ def stamped(reply, stamp, limit):
         charts = [{"type": "facts", "items": facts}]
         findings = (stamp["review"] or {}).get("findings") or []
         if findings:
-            charts.append({"type": "steps", "items": [{"text": f["text"], "state": "fail", "detail": f.get("file") or ""} for f in findings]})
+            charts.append({"type": "steps", "items": [{"text": f["text"], "state": "skip" if verdict == "ok" else "fail", "detail": f.get("file") or ""} for f in findings]})
         sections.append({"heading": "DENETİM", "text": f"Bu tur {stamp['lines']} satır değiştirdi, sınır {limit}. Ajandan bölmesini iste." if stamp["big"] else "", "charts": charts})
     return sections
 
@@ -735,9 +854,70 @@ def pulse_forever():
     while True:
         try:
             pulse()
+            format_round()
         except Exception as error:  # a failed round must not end the heartbeat
             print(f"pulse: {error}", file=sys.stderr)
         time.sleep(max(1, config()["pulse_hours"]) * 3600)
+
+
+# ---- the factory format ----
+
+def kit_stamp():
+    """One value for the current state of the format: it changes when any shared kit file does."""
+    digest = hashlib.sha1()
+    for path in sorted(p for p in F.KIT.rglob("*") if p.is_file()):
+        digest.update(str(path.relative_to(F.KIT)).encode() + b"\0" + path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+def format_gaps(slug):
+    """What can be seen without an agent, handed to it as a start."""
+    where = F.folder(slug)
+    found = list(F.check(slug, F.projects()[slug]))
+    if not any((where / "verify" / name).is_file() for name in ("run", "run.sh")):
+        found.append("no verify/run: one command that verifies the product")
+    if not (where / "checklist.md").exists():
+        found.append("no checklist.md")
+    return ("\n\nAlready known to be missing:\n" + "\n".join("- " + f for f in found)) if found else ""
+
+
+def format_check(slug, why="istek üzerine"):
+    """Copy the current shared files in, then let an agent compare the rest of the product with the format."""
+    if slug not in F.projects() or not F.folder(slug).is_dir():
+        return {"error": "Bu ürün kayıtlı değil ya da klasörü yok."}
+    with store() as s:
+        if s["agents"].get(slug, {}).get("state") == "run":
+            return {"error": "Ajan zaten çalışıyor."}
+    quiet(F.sync, slug, F.projects()[slug])
+    gaps = format_gaps(slug)
+    out = start_agent(slug, FORMAT_TASK.format(kit=F.KIT, factory=HERE / "factory", slug=slug, gaps=gaps))
+    if out.get("ok"):
+        with store() as s:
+            s.setdefault("format", {})[slug] = {"at": now(), "kit": kit_stamp(), "gaps": gaps.count("\n- ")}
+            add_message(s, slug, "BILGI", "fabrika", f"Format denetimi başladı ({why}).", "Ajan ürünü fabrikanın güncel formatıyla karşılaştırıyor; koda dokunmaz, commit atmaz.",
+                        charts=[{"type": "steps", "items": [{"text": line[2:], "state": "wait"} for line in gaps.splitlines() if line.startswith("- ")]}] if gaps else None)
+        touch()
+    return out
+
+
+def format_round():
+    """Each product is compared with the format when it was never checked, when the format changed, or when the interval passed."""
+    days, stamp = config()["format_days"], kit_stamp()
+    if not days:
+        return
+    for slug in F.projects():
+        last = load().get("format", {}).get(slug)
+        if not last:
+            why = "ilk denetim"
+        elif last.get("kit") != stamp:
+            why = "fabrika formatı değişti"
+        elif (datetime.datetime.now() - datetime.datetime.fromisoformat(last["at"])).days >= days:
+            why = f"{days} günlük aralık"
+        else:
+            continue
+        out = format_check(slug, why)
+        if out.get("error"):  # busy or over a limit: it stays due for the next round
+            print(f"format {slug}: {out['error']}", file=sys.stderr)
 
 
 # ---- agents ----
@@ -793,7 +973,7 @@ def tell(slug, text, fresh=False, shown=None):
     if out.get("ok"):
         with store() as s:
             # a ticket the owner answers in words is no longer waiting for a key
-            s["decisions"] = [d for d in s["decisions"] if not (d["slug"] == slug and d["source"] == "agent")]
+            s["decisions"] = [d for d in s["decisions"] if not (d["slug"] == slug and d["source"] in ("agent", "perm"))]
             add_message(s, slug, "SEN", "sen", shown or text or "Sıradaki açık adımı yap ve kanıtla.")
         touch()
     return out
@@ -893,11 +1073,22 @@ def watch_agent(slug, proc, task=""):
             if proposal and (proposal.get("text") or "").strip():
                 F.append_jsonl(data_dir() / "proposals.jsonl", {"at": now(), "slug": slug, "text": proposal["text"].strip(), "where": proposal.get("where") or "skill"})
             asked = reply.get("decision") if isinstance(reply.get("decision"), dict) else None
-            decision = add_decision(s, slug, asked.get("title") or reply["title"], asked.get("command") or "", asked.get("irreversible", True), "agent") if asked else None
+            decision = add_decision(s, slug, asked.get("title") or reply["title"], asked.get("command") or "", asked.get("irreversible", True), "agent", asked.get("options")) if asked else None
             kind = "ONAY" if decision else "HATA" if objected or reply.get("kind") == "HATA" else "BILGI"
             message = add_message(s, slug, kind, f"{name} ajanı", reply["title"], reply.get("lead") or "", charts=reply.get("charts"), sections=stamped(reply, stamp, cfg["diff_limit"]), decision=decision["id"] if decision else None)
             message["stamp"] = {k: stamp[k] for k in ("tier", "lines", "big", "files", "ratchet", "review")}
+            message["stamp"]["diff"] = bool(stamp.get("diff"))
+            if stamp.get("diff"):
+                (data_dir() / "diffs").mkdir(exist_ok=True)
+                (data_dir() / "diffs" / f"{message['id']}.diff").write_text(stamp["diff"], encoding="utf-8")
             agent["state"] = "wait" if decision else "fail" if kind == "HATA" else "off"
+            grants = grants_of(slug, result.get("permission_denials"))
+            if grants:
+                perm = add_decision(s, slug, f"İzin: ajanın reddedilen {len(grants)} işlemi", "", False, "perm")
+                perm["grants"] = grants
+                add_message(s, slug, "ONAY", "fabrika", f"{name} ajanı {len(grants)} işlem için iznini istiyor.", "Onaylarsan masa bu işlemleri ajanın yazdığı haliyle uygular ve ajan devam eder.",
+                            charts=[{"type": "steps", "items": [{"text": f"{g['tool']} · {g.get('path') or g.get('command')}"[:160], "state": "wait"} for g in grants]}], decision=perm["id"])
+                agent["state"] = "wait"
             if stamp["ratchet"]:
                 agent["state"] = "wait" if decision else "fail"
                 add_message(s, slug, "HATA", "fabrika", f"Cırcır: {name} ajanı checklist ya da test üzerinde izinsiz değişiklik yaptı.", "Geçmiş sayma. Diff'e bak; uygunsa sen kabul et, değilse ajana geri aldır.",
@@ -926,7 +1117,7 @@ def stop_agent(slug):
     with store() as s:
         if slug in s["agents"]:
             s["agents"][slug].update({"state": "off", "doing": None})
-        dropped = [d for d in s["decisions"] if d["slug"] == slug and d["source"] == "agent"]
+        dropped = [d for d in s["decisions"] if d["slug"] == slug and d["source"] in ("agent", "perm")]
         s["decisions"] = [d for d in s["decisions"] if d not in dropped]
     touch()
     return {"ok": True}
@@ -938,16 +1129,33 @@ def decide(number, answer, note=""):
         decision = next((d for d in s["decisions"] if d["id"] == number), None)
         if not decision:
             return {"error": "Bu fiş artık yok."}
+        picked = next((o for o in offered(decision)[1] if o["label"] == note), None) if answer == "choose" else None
+        if answer == "choose" and not picked:
+            return {"error": "Bu seçenek fişte yok."}
         s["decisions"].remove(decision)
         slug = decision["slug"]
-        add_message(s, slug, "SEN", "sen", {"approve": "Onayla", "evidence": "Önce kanıt"}.get(answer, "Ret") + f": {decision['title']}")
-        asked = decision["source"] == "agent" and s["agents"].get(slug, {}).get("session")
+        add_message(s, slug, "SEN", "sen", f"Seçim {picked['label']}: {picked['text']}" if picked else {"approve": "Onayla", "evidence": "Önce kanıt"}.get(answer, "Ret") + f": {decision['title']}")
+        asked = decision["source"] in ("agent", "perm") and s["agents"].get(slug, {}).get("session")
+        if decision["source"] == "perm" and any(d["slug"] == slug and d["source"] == "agent" for d in s["decisions"]):
+            asked = None  # the agent's own question is still open: its answer resumes the agent
     touch()
     BUSY[slug] = "karar"
 
     def work():
         told = f"The owner answered your decision \"{decision['title']}\": "
-        if answer == "approve":
+        if decision.get("grants"):
+            told = "The owner answered the permission request for the calls you were refused: "
+            if answer == "approve":
+                done = [(g, *apply_grant(slug, g)) for g in decision["grants"]]
+                with store() as s:
+                    add_message(s, slug, "BILGI" if all(ok for _, ok, _ in done) else "HATA", "fabrika", f"İzin verildi: {sum(1 for _, ok, _ in done if ok)}/{len(done)} işlem uygulandı.", "",
+                                charts=[{"type": "steps", "items": [{"text": f"{g['tool']} · {g.get('path') or g.get('command')}"[:160], "state": "ok" if ok else "fail", "detail": note} for g, ok, note in done]}])
+                told += "GRANTED. The desk made these calls for you exactly as you wrote them; do not make them again:\n" + "\n".join(f"- {g['tool']} {g.get('path') or g.get('command')}: {'done' if ok else 'FAILED, ' + note}" for g, ok, note in done) + "\nContinue."
+            else:
+                told += f"REFUSED. {note} Those calls were not made. Do not retry them or reach the same result another way. Continue with what does not need them, otherwise stop and say so."
+        elif picked:
+            told += f"CHOSEN {picked['label']}: {picked['text']}. Continue with that choice."
+        elif answer == "approve":
             if decision["command"]:
                 text, error = quiet(F.run_exec, slug, [decision["command"]])
                 ev = F.last_evidence(slug)
@@ -1008,6 +1216,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, state())
         if path == "/api/github":
             return self.send(200, github((urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("repo") or [""])[0]))
+        if path == "/api/diff":
+            return self.send(200, turn_diff((urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("id") or [""])[0]))
         if path == "/api/project":
             slug = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("slug") or [""])[0]
             return self.send(200, project(slug)) if slug in F.projects() else self.send(404, {"error": "Bu ürün kayıtlı değil."})
@@ -1043,6 +1253,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, {"error": "Bu satır checklist.md içinde yok."})
                 shown = f"Hedef: checklist satırı {body['row'].get('n')} kanıtıyla kapansın ({task.splitlines()[0].split(': ', 2)[-1].rstrip('.')})"
             return self.send(200, tell(slug, task, fresh=not body.get("resume"), shown=shown) if body.get("on") else stop_agent(slug))
+        if path == "/api/format":
+            return self.send(200, format_check(slug))
         if path == "/api/remove":
             return self.send(200, remove_project(slug, body.get("typed")))
         if path == "/api/ticket":

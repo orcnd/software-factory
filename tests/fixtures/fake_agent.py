@@ -37,7 +37,26 @@ if made:
     print(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "StructuredOutput", "input": reply}]}}))
     print(json.dumps({"type": "result", "subtype": "success", "session_id": "fake-session", "total_cost_usd": 0.25, "modelUsage": {"m": {"inputTokens": 1000, "outputTokens": 500}}}))
     sys.exit(0)
+if "DENIED" in prompt and "owner answered" not in prompt:
+    import os
+    here = os.getcwd()
+    denials = [{"tool_name": "Write", "tool_input": {"file_path": here + "/.claude/skills/demo/extra.md", "content": "one\ntwo\n"}},
+               {"tool_name": "Write", "tool_input": {"file_path": here + "/.claude/skills/demo/extra.md", "content": "one\ntwo\n"}},
+               {"tool_name": "Edit", "tool_input": {"file_path": here + "/checklist.md", "old_string": "# Checklist", "new_string": "# The checklist"}},
+               {"tool_name": "Write", "tool_input": {"file_path": "/tmp/outside-the-product.txt", "content": "no"}},
+               {"tool_name": "Bash", "tool_input": {"command": "echo ran > ran.txt"}}]
+    reply = {"kind": "HATA", "title": "Yazamadım", "lead": "izin yok"}
+    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "StructuredOutput", "input": reply}]}}))
+    print(json.dumps({"type": "result", "subtype": "success", "session_id": "fake-session", "total_cost_usd": 0.25, "permission_denials": denials, "modelUsage": {"m": {"inputTokens": 1000, "outputTokens": 500}}}))
+    sys.exit(0)
+if "CHOICE" in prompt and "owner answered" not in prompt:
+    reply = {"kind": "ONAY", "title": "Workspace nerede yaşasın?", "lead": "", "decision": {"title": "Workspace nerede yaşasın?", "command": "", "irreversible": False,
+             "options": [{"label": "A", "text": "site = tek workspace", "recommended": True}, {"label": "B", "text": "bir sitede çok workspace"}, {"label": "C", "text": "multisite"}]}}
+    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "StructuredOutput", "input": reply}]}}))
+    print(json.dumps({"type": "result", "subtype": "success", "session_id": "fake-session", "total_cost_usd": 0.25, "modelUsage": {"m": {"inputTokens": 1000, "outputTokens": 500}}}))
+    sys.exit(0)
 if "owner answered" in prompt:
+    open("answer.txt", "w").write(prompt)
     reply = {"kind": "BILGI", "title": "Bitti: " + ("onaylandı" if "APPROVED" in prompt else "reddedildi"), "lead": "ok", "charts": [
         {"type": "steps", "items": [{"text": "Dosyayı okudum", "state": "ok", "detail": "demo.php"}, {"text": "Lint", "state": "ok", "detail": "php -l demo.php"}, {"text": "Zip", "state": "skip", "detail": "gerek yok"}]},
         {"type": "files", "items": [{"path": "checklist.md", "added": 14, "removed": 2}, {"path": "demo.php", "added": 3, "removed": 1}]},

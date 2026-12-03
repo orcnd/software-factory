@@ -41,8 +41,11 @@ class DeskTest(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.tmp / "demo"), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "init", "--allow-empty"], check=True)
 
     def tearDown(self):
+        end = time.time() + 10  # an agent resumed by the last step may still be writing
+        while time.time() < end and (any(p.poll() is None for p in list(self.d.PROCS.values())) or self.d.BUSY):
+            time.sleep(0.05)
         os.environ.pop("DESK_AGENT_CMD", None)
-        shutil.rmtree(self.tmp)
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def wait(self, test, seconds=10):
         end = time.time() + seconds
@@ -190,6 +193,47 @@ class DeskTest(unittest.TestCase):
         self.assertIn("DENETİM", [x["heading"] for x in m["sections"]])
         self.assertEqual((self.agent()["state"], len(self.d.load()["spend"])), ("fail", 2))
 
+    def test_calls_refused_for_permission_become_one_ticket_the_owner_can_grant(self):
+        self.run_agent("DENIED")
+        ticket = self.d.state()["decisions"][0]
+        self.assertEqual(ticket["source"], "perm")
+        self.assertEqual([(g["tool"], g.get("path") or g.get("command")) for g in ticket["grants"]],
+                         [("Write", ".claude/skills/demo/extra.md"), ("Edit", "checklist.md"), ("Bash", "echo ran > ran.txt")])
+        self.assertEqual(self.agent()["state"], "wait")
+        self.assertFalse((self.tmp / "demo/.claude/skills/demo/extra.md").exists())
+        self.d.decide(ticket["id"], "approve")
+        self.wait((self.tmp / "demo/answer.txt").exists)
+        self.assertEqual((self.tmp / "demo/.claude/skills/demo/extra.md").read_text(), "one\ntwo\n")
+        self.assertTrue((self.tmp / "demo/checklist.md").read_text().startswith("# The checklist"))
+        self.assertEqual((self.tmp / "demo/ran.txt").read_text().strip(), "ran")
+        self.assertIn("GRANTED", (self.tmp / "demo/answer.txt").read_text())
+
+    def test_a_refused_permission_ticket_changes_nothing(self):
+        self.run_agent("DENIED")
+        ticket = self.d.state()["decisions"][0]
+        self.d.decide(ticket["id"], "reject")
+        self.wait((self.tmp / "demo/answer.txt").exists)
+        self.assertFalse((self.tmp / "demo/.claude/skills/demo/extra.md").exists())
+        self.assertFalse((self.tmp / "demo/ran.txt").exists())
+        self.assertIn("REFUSED", (self.tmp / "demo/answer.txt").read_text())
+
+    def test_a_turn_keeps_the_diff_of_what_it_changed_and_nothing_that_was_there_before(self):
+        (self.tmp / "demo/earlier.php").write_text("<?php // from before the turn\n")
+        self.run_agent("CODE good")
+        m = self.last("ajanı")
+        self.assertTrue(m["stamp"]["diff"])
+        out = self.d.turn_diff(m["id"])
+        self.assertIn("+++ b/good.php", out["diff"])
+        self.assertIn("+<?php // ok", out["diff"])
+        self.assertNotIn("earlier.php", out["diff"])
+        self.assertEqual((out["slug"], out["title"]), ("demo", m["title"]))
+
+    def test_a_turn_that_changed_nothing_has_no_diff(self):
+        self.run_agent("just ask")
+        m = self.last("ajanı")
+        self.assertFalse(m["stamp"]["diff"])
+        self.assertIn("error", self.d.turn_diff(m["id"]))
+
     def test_a_clean_code_turn_is_stamped_and_keeps_its_goal_and_proposal(self):
         self.run_agent("CODE good")
         m = self.last("ajanı")
@@ -257,6 +301,78 @@ class DeskTest(unittest.TestCase):
         self.wait(page.exists)
         self.assertRegex(page.read_text(), r"- \d{4}-\d\d-\d\d · Etiket at · `echo tagged` · exit 0 · ev-")
         self.assertIn("decision", [json.loads(l)["type"] for l in (self.tmp / "runs/demo.jsonl").read_text().splitlines()])
+
+    def starts(self, slug="demo"):
+        path = self.tmp / f"runs/{slug}.jsonl"
+        return [json.loads(l).get("task", "") for l in (path.read_text().splitlines() if path.exists() else []) if '"phase": "start"' in l]
+
+    def idle(self, slug="demo"):
+        self.wait(lambda: self.d.load()["agents"].get(slug, {}).get("state") in ("off", "fail", "wait"))
+
+    def test_the_format_agent_is_told_where_the_current_format_is_and_what_is_already_known_to_be_missing(self):
+        self.assertTrue(self.d.format_check("demo").get("ok"))
+        self.idle()
+        task = self.starts()[-1]
+        self.assertIn("factory's current format", task)
+        self.assertIn(str(self.tmp / "templates" / "kit"), task)
+        self.assertIn("SKILL.md still has TODO", self.d.FORMAT_TASK.format(kit="k", factory="f", slug="demo", gaps=self.d.format_gaps("demo")))
+        self.assertEqual(self.d.load()["format"]["demo"]["kit"], self.d.kit_stamp())
+
+    def test_a_format_round_checks_a_project_once_and_again_only_when_the_format_changes_or_the_interval_passes(self):
+        self.d.format_round()
+        self.idle()
+        self.assertEqual(len(self.starts()), 1)
+        self.d.format_round()
+        self.assertEqual(len(self.starts()), 1)
+        (self.tmp / "templates/kit/verification.md").write_text("# Verification\n\nA new rule.\n")
+        self.d.format_round()
+        self.idle()
+        self.assertEqual(len(self.starts()), 2)
+        with self.d.store() as s:
+            s["format"]["demo"]["at"] = "2020-01-01T00:00:00"
+        self.d.format_round()
+        self.idle()
+        self.assertEqual(len(self.starts()), 3)
+
+    def test_format_rounds_can_be_turned_off(self):
+        (self.tmp / "runs/desk").mkdir(parents=True, exist_ok=True)
+        (self.tmp / "runs/desk/config.json").write_text(json.dumps({"format_days": 0}))
+        self.d.format_round()
+        self.assertEqual(self.starts(), [])
+
+    def test_an_adopted_folder_is_brought_to_the_format_when_it_is_added(self):
+        outside = Path(tempfile.mkdtemp()) / "old-tool"
+        outside.mkdir()
+        self.addCleanup(shutil.rmtree, outside.parent)
+        out = self.d.new_project({"mode": "adopt", "name": "Old Tool", "path": str(outside), "summary": "A tool.", "agent": True})
+        self.assertTrue(out.get("ok"), out)
+        self.idle("old-tool")
+        self.assertIn("factory's current format", self.starts("old-tool")[-1])
+        self.assertIn("old-tool", self.d.load()["format"])
+
+    def test_a_question_with_choices_becomes_a_ticket_with_those_choices_and_the_pick_reaches_the_agent(self):
+        self.run_agent("CHOICE")
+        ticket = self.d.state()["decisions"][0]
+        self.assertEqual([(o["label"], o["text"], o["rec"]) for o in ticket["options"]], [("A", "site = tek workspace", True), ("B", "bir sitede çok workspace", False), ("C", "multisite", False)])
+        self.d.decide(ticket["id"], "choose", "B")
+        self.wait((self.tmp / "demo/answer.txt").exists)
+        self.assertIn("CHOSEN B: bir sitede çok workspace", (self.tmp / "demo/answer.txt").read_text())
+        self.assertIn("Seçim B: bir sitede çok workspace", [m["title"] for m in self.d.load()["messages"] if m["kind"] == "SEN"][0])
+
+    def test_choices_written_into_the_title_of_an_older_ticket_are_still_offered(self):
+        with self.d.store() as s:
+            self.d.add_decision(s, "demo", "Workspace WordPress içinde ne olsun: A (site = tek workspace, rol ve yetkiler), B (bir sitede çok workspace) veya C (multisite)? Önerim A.", "", False, "agent")
+            self.d.add_decision(s, "demo", "Push: origin main (A) ve etiket", "git push origin main", True, "desk")
+        push, ask = self.d.state()["decisions"][:2]
+        self.assertEqual([(o["label"], o["text"], o["rec"]) for o in ask["options"]], [("A", "site = tek workspace, rol ve yetkiler", True), ("B", "bir sitede çok workspace", False), ("C", "multisite", False)])
+        self.assertEqual(ask["question"], "Workspace WordPress içinde ne olsun?")
+        self.assertEqual(push["options"], [])
+
+    def test_a_pick_that_is_not_on_the_ticket_is_refused(self):
+        self.run_agent("CHOICE")
+        ticket = self.d.state()["decisions"][0]
+        self.assertIn("error", self.d.decide(ticket["id"], "choose", "Z"))
+        self.assertEqual(len(self.d.load()["decisions"]), 1)
 
     def test_the_pulse_reports_a_new_finding_once(self):
         self.d.wporg = lambda slug, refresh=False: {"version": "9.9.9", "tested": "6.0", "installs": 10, "open_support": 2, "core": "7.1"}
